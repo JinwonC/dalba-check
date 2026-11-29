@@ -116,7 +116,8 @@ export type PdfInput = {
 function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate, dealId }: PdfInput) {
   const total = money(fields.fee, fields.currency);
   return (
-    <Document title={`d'Alba x ${fields.handle} agreement`} author={CLIENT_NAME}>
+    <Document title={`d'Alba x ${fields.handle} ${fields.invoiceOnly ? "invoice" : "agreement"}`} author={CLIENT_NAME}>
+      {!fields.invoiceOnly && (
       <Page size="LETTER" style={s.page}>
         <Chrome />
         <View style={s.table}>
@@ -189,6 +190,7 @@ function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate
           <Text style={s.sigLine}>Date: ______________________________</Text>
         </View>
       </Page>
+      )}
 
       <Page size="LETTER" style={s.page}>
         <Chrome />
@@ -245,8 +247,9 @@ function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate
         <Chrome />
         <Text style={s.h1}>Electronic Signature Record</Text>
         <Text style={[s.p, s.small]}>
-          This page records how the Talent signed the agreement above. The Talent reviewed the agreement and invoice online, confirmed
-          consent to sign electronically, and typed their name as their signature.
+          {fields.invoiceOnly
+            ? "This page records how the Talent confirmed the invoice above. The Talent reviewed the invoice online, confirmed consent to sign electronically, and typed their name as their signature."
+            : "This page records how the Talent signed the agreement above. The Talent reviewed the agreement and invoice online, confirmed consent to sign electronically, and typed their name as their signature."}
         </Text>
         <View style={s.table}>
           <Row label="Signed by">
@@ -285,5 +288,5 @@ export async function renderDealPdf(input: PdfInput): Promise<Buffer> {
 
 export function pdfFileName(fields: Fields, suffix: string): string {
   const handle = fields.handle.replace(/[^\w.-]+/g, "_") || "creator";
-  return `dAlba_x_${handle}_contract_${suffix}.pdf`;
+  return `dAlba_x_${handle}_${fields.invoiceOnly ? "invoice" : "contract"}_${suffix}.pdf`;
 }

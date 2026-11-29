@@ -22,10 +22,12 @@ function cleanFields(input: Partial<Fields>): Fields {
     .map((i) => ({ product: str(i?.product, 200), count: Math.min(200, Math.round(num(i?.count))) }))
     .filter((i) => i.product || i.count);
   const kind = input.kind === "live" ? "live" : "video";
+  const invoiceOnly = input.invoiceOnly === true;
   if (kind === "live") {
     const live: Fields = {
       ...d,
       kind,
+      ...(invoiceOnly ? { invoiceOnly } : {}),
       handle,
       talentName: str(input.talentName, 120) || handle,
       creatorEmail: str(input.creatorEmail, 200),
@@ -44,11 +46,33 @@ function cleanFields(input: Partial<Fields>): Fields {
       paidUsageDays: 0,
       currency: (["USD", "GBP", "EUR"] as const).includes(input.currency as Fields["currency"]) ? (input.currency as Fields["currency"]) : "USD",
       fee: 0,
-      commissionPct: num(input.commissionPct),
+      commissionPct: invoiceOnly ? 0 : num(input.commissionPct),
       invoiceDescription: "Livestream hourly service",
     };
     live.fee = liveFee(live);
     return live;
+  }
+  if (invoiceOnly) {
+    // Only what the invoice shows; products and video counts are optional.
+    return {
+      ...d,
+      kind,
+      invoiceOnly,
+      handle,
+      talentName: str(input.talentName, 120) || handle,
+      creatorEmail: str(input.creatorEmail, 200),
+      country: str(input.country, 20) || d.country,
+      startDate: str(input.startDate, 7),
+      endDate: str(input.endDate, 7),
+      items,
+      deliverableCount: items.reduce((n, i) => n + i.count, 0),
+      product: joinNames(items.map((i) => i.product).filter(Boolean)),
+      paidUsageDays: 0,
+      currency: (["USD", "GBP", "EUR"] as const).includes(input.currency as Fields["currency"]) ? (input.currency as Fields["currency"]) : "USD",
+      fee: num(input.fee),
+      commissionPct: 0,
+      invoiceDescription: str(input.invoiceDescription, 200) || d.invoiceDescription,
+    };
   }
   return {
     kind,
@@ -90,7 +114,12 @@ function missingForSend(f: Fields, clauses: Clause[]): string[] {
     if (!f.endDate) miss.push("end date");
     if (!(Number(f.hourlyRate) > 0)) miss.push("hourly rate");
     if (!(Number(f.hours) > 0)) miss.push("total hours");
-    if (!clauses.length) miss.push("at least one clause");
+    if (!f.invoiceOnly && !clauses.length) miss.push("at least one clause");
+    return miss;
+  }
+  if (f.invoiceOnly) {
+    if (!f.handle) miss.push("TikTok handle");
+    if (!(f.fee > 0)) miss.push("fee");
     return miss;
   }
   if (!f.handle) miss.push("TikTok handle");
@@ -110,7 +139,8 @@ export type SaveResult = { error: string } | undefined;
 export async function saveDeal(id: string | null, rawFields: Partial<Fields>, rawClauses: Clause[], send: boolean): Promise<SaveResult> {
   const user = await requireUser();
   const fields = cleanFields(rawFields);
-  const clauses = cleanClauses(rawClauses);
+  // An invoice-only deal carries no agreement text.
+  const clauses = fields.invoiceOnly ? [] : cleanClauses(rawClauses);
   const { t } = await getT();
   if (!fields.handle) return { error: t("Enter the creator's TikTok handle.") };
   if (send) {
@@ -169,8 +199,8 @@ export async function uploadSignedToDrive(id: string): Promise<FolderResult> {
       folderName: `@${deal.fields.handle} ${(deal.signed_at ?? "").slice(0, 10)} (${deal.id.slice(0, 6)})`,
       fileName: pdfFileName(deal.fields, "Signed"),
       data: pdf.toString("base64"),
-      // Finance puts the stamped copy in this sub-folder.
-      subfolders: ["날인"],
+      // Finance puts the stamped copy in this sub-folder. An invoice has nothing to stamp.
+      subfolders: deal.fields.invoiceOnly ? [] : ["날인"],
     });
     const url = typeof res.url === "string" ? cleanUrl(res.url) : "";
     if (!url) return { error: t("Google Drive did not return a folder link.") };

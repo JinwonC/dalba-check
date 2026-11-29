@@ -4,6 +4,19 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  "Confirmed invoice (PDF)": "확인된 인보이스 (PDF)",
+  Invoice: "인보이스",
+  // invoice only
+  Document: "문서 종류",
+  "Agreement + invoice": "계약서 + 인보이스",
+  "The creator signs the agreement and confirms the invoice": "크리에이터가 계약서에 서명하고 인보이스를 확인합니다",
+  "Invoice only": "인보이스만",
+  "No agreement: the creator enters bank details and confirms the invoice": "계약서 없이, 크리에이터가 은행 정보를 넣고 인보이스만 확인합니다",
+  "Products and videos (optional)": "제품과 영상 개수 (선택)",
+  Product: "제품",
+  "Not needed for an invoice": "인보이스만 건은 해당 없음",
+  "Download invoice PDF": "인보이스 PDF 내려받기",
+  "Invoice only: there is no agreement to stamp.": "인보이스만 건이라 날인할 계약서가 없습니다.",
   Month: "월",
   Year: "연도",
   // several agreements in one request
@@ -79,7 +92,6 @@ const KO: Record<string, string> = {
   "Show only these": "이것만 보기",
   "Step {n}": "{n}단계",
   "Creator signs": "크리에이터 서명",
-  "Agreement + invoice": "계약서 + 인보이스",
   "Approval and stamp": "결재 및 직인",
   "Our internal sign-off": "내부 결재",
   Content: "콘텐츠",

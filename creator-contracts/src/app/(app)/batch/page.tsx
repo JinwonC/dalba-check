@@ -22,6 +22,7 @@ export default async function Batch({ searchParams }: { searchParams: Promise<Se
 
   const why = (d: Deal): string | null => {
     if (d.cancelled_at) return "Cancelled";
+    if (kind === "stamp" && d.fields.invoiceOnly) return "Invoice only: there is no agreement to stamp.";
     if (kind === "stamp") return d.signed_at ? null : "The creator has not signed yet.";
     if (d.paid_at) return "Already paid";
     return d.content_done_at ? null : "Content is not confirmed complete yet.";

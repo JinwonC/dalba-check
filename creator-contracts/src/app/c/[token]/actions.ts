@@ -47,6 +47,11 @@ export async function signDeal(
     d.billing_enc = billingEnc;
     d.signature = record;
     d.signed_at = signedAt;
+    // No agreement to stamp and no content to wait for: an invoice goes straight to the transfer request.
+    if (d.fields.invoiceOnly) {
+      d.executed_at ??= signedAt;
+      d.content_done_at ??= signedAt;
+    }
     d.change_request = null;
     d.change_requested_at = null;
     d.invoice_number = `INV-${signedAt.slice(2, 4)}${signedAt.slice(5, 7)}-${sha256(d.id).slice(0, 6).toUpperCase()}`;

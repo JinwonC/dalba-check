@@ -8,13 +8,14 @@ import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import Stepper from "@/components/Stepper";
 import { STAGE_LABEL, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
 import VideoLinks from "@/components/VideoLinks";
-import { clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
+import { EMPTY_BILLING, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate, fmtWhen, type Lang, type T } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
 import { origin } from "@/lib/url";
 import { sheetConfigured } from "@/lib/sheets";
 import PaymentRequest from "@/components/PaymentRequest";
 import StampRequest from "@/components/StampRequest";
+import DriveSave from "@/components/DriveSave";
 import ClauseChanges from "@/components/ClauseChanges";
 import DeleteDeal from "@/components/DeleteDeal";
 import { addVideoLink, cancelDeal, clearPaymentRequest, markContentDone, markPaid, markStamped, reassignToMe, removeVideoLink, undoContentDone, undoStamped } from "../actions";
@@ -79,7 +80,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const events = [...deal.events].reverse();
   const f = deal.fields;
   const stage = stageOf(deal);
-  const vp = videoProgress(deal);
+  const inv = f.invoiceOnly === true;
+  const vp = deal.fields.invoiceOnly ? { done: 0, total: 0 } : videoProgress(deal);
   const next = nextAction(deal, vp);
   const overdue = transferOverdue(deal);
   const billing = billingOf(deal);
@@ -87,7 +89,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const cancelled = !!deal.cancelled_at;
   const signed = !!deal.signed_at;
   const custom = deal.clauses.filter((x) => clauseState(x) !== "standard");
-  const removed = defaultClauses(deal.fields.kind).filter((d) => !deal.clauses.some((x) => x.id === d.id));
+  // An invoice-only deal has no clauses at all, which is not a "removed clause".
+  const removed = deal.fields.invoiceOnly ? [] : defaultClauses(deal.fields.kind).filter((d) => !deal.clauses.some((x) => x.id === d.id));
 
   return (
     <>
@@ -97,7 +100,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
       <div className="page-head">
         <div>
           <h1>
-            @{f.handle} {isLive(f) && <span className="kind-tag">LIVE</span>}
+            @{f.handle} {isLive(f) && <span className="kind-tag">LIVE</span>} {inv && <span className="kind-tag kind-inv">INVOICE</span>}
           </h1>
           <p className="muted">
             {money(f.fee, f.currency)}
@@ -123,7 +126,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <strong>{t("Custom terms.")}</strong>{" "}
           {custom.length > 0 && <>{t("Changed or added: {list}.", { list: custom.map((x) => x.title).join(", ") })} </>}
           {removed.length > 0 && <>{t("Removed: {list}.", { list: removed.map((x) => x.title).join(", ") })}</>}
-          <ClauseChanges clauses={deal.clauses} kind={f.kind} t={t} />
+          {!inv && <ClauseChanges clauses={deal.clauses} kind={f.kind} t={t} />}
         </div>
       )}
 
@@ -169,6 +172,9 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               </div>
             </Step>
 
+            {inv && <Step lang={lang} done={signed} current={false} title={t("2. Internal approval and company stamp")} note={t("Not needed for an invoice")} />}
+            {inv && <Step lang={lang} done={signed} current={false} title={t("3. Creator delivers the content")} note={t("Not needed for an invoice")} />}
+            {!inv && (
             <Step lang={lang} done={!!deal.executed_at} current={stage === "stamp"} title={t("2. Internal approval and company stamp")} at={deal.executed_at}>
               <StampRequest
                 dealId={id}
@@ -188,6 +194,9 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               </div>
             </Step>
 
+            )}
+
+            {!inv && (
             <Step lang={lang} done={!!deal.content_done_at} current={stage === "content"} title={t("3. Creator delivers the content")} at={deal.content_done_at}>
               <p>
                 {isLive(f)
@@ -204,6 +213,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               </div>
             </Step>
 
+            )}
+
             <Step lang={lang} done={!!deal.payment_requested_at} current={stage === "transfer"} title={t("4. Request the transfer")} note={deal.payment_requested_at ? t("requested {a} · expected {b}", { a: longDate(deal.payment_requested_at), b: longDate(deal.payment_expected) }) : undefined}>
               <p>
                 {t("Once you have requested the transfer of {amount} internally (invoice {no}), record the date you requested it and the date it is expected to go out.", {
@@ -211,10 +222,20 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
                   no: deal.invoice_number ?? "",
                 })}
               </p>
-              <PaymentRequest dealId={id} fields={f} videos={(deal.videos ?? []).map((v) => v.url)} saved={deal.request} folder={deal.folder} sheetOn={sheetConfigured()} />
-              <ConfirmButton action={undoContentDone.bind(null, id)} className="btn btn-sm btn-ghost" confirm={t("Undo the content confirmation?")}>
-                {t("Undo previous step")}
-              </ConfirmButton>
+              {inv && (
+                <div className="row" style={{ marginBottom: 12 }}>
+                  <DriveSave dealId={id} />
+                  <a href={`/api/deals/${id}/pdf`} className="btn">
+                    {t("Download invoice PDF")}
+                  </a>
+                </div>
+              )}
+              <PaymentRequest key={deal.folder ?? ""} dealId={id} fields={f} videos={(deal.videos ?? []).map((v) => v.url)} saved={deal.request} folder={deal.folder} sheetOn={sheetConfigured()} />
+              {!inv && (
+                <ConfirmButton action={undoContentDone.bind(null, id)} className="btn btn-sm btn-ghost" confirm={t("Undo the content confirmation?")}>
+                  {t("Undo previous step")}
+                </ConfirmButton>
+              )}
             </Step>
 
             <Step lang={lang} done={!!deal.paid_at} current={stage === "payout"} title={t("5. Transfer sent")} at={deal.paid_at}>
@@ -271,7 +292,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
-      {!cancelled && !isLive(f) && (
+      {!cancelled && !isLive(f) && !inv && (
         <section className="card">
           <h2>
             {t("Videos")} · {t("{a} to {b}", { a: medDate(f.startDate), b: medDate(f.endDate) })}
@@ -321,7 +342,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <h2>{t("Files")}</h2>
           <ul className="files">
             <li>
-              <a href={`/api/deals/${id}/pdf`}>{t("Signed agreement + invoice (PDF)")}</a>
+              <a href={`/api/deals/${id}/pdf`}>{inv ? t("Confirmed invoice (PDF)") : t("Signed agreement + invoice (PDF)")}</a>
               <span className="muted small"> · {t("creator signature, no company stamp")}</span>
             </li>
             <li>
@@ -344,11 +365,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
 
       <details className="card" open={!signed}>
         <summary>
-          <h2>{t("Agreement")}</h2>
+          <h2>{inv ? t("Invoice") : t("Agreement")}</h2>
         </summary>
         <div className="paper-wrap">
           <ContractDoc fields={f} clauses={deal.clauses} billing={billing} signature={deal.signature} />
-          {billing && <InvoiceDoc fields={f} billing={billing} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} />}
+          {(billing || inv) && <InvoiceDoc fields={f} billing={billing ?? EMPTY_BILLING} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} />}
         </div>
       </details>
 

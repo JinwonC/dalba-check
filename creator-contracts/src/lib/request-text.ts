@@ -1,4 +1,4 @@
-import { isLive, itemsOf, money, totalVideos, type Fields } from "./template";
+import { invoiceLine, isLive, itemsOf, money, totalVideos, type Fields } from "./template";
 
 // Text for the internal work-request sheet ("요청 업무 내용" column). Pure, so
 // the form can preview exactly what will be written.
@@ -16,6 +16,11 @@ export function contractMonths(f: Fields): string {
 }
 
 export function requestText(f: Fields, opts: { purpose: string; expected?: string; videos?: string[] }): string {
+  if (f.invoiceOnly) {
+    const out = [`${isLive(f) ? "라이브 " : ""}인보이스 송금 1건 요청`, "", `1. ${f.handle} ${termsLine(f)} | 추진 목적 및 기대효과: ${opts.purpose.trim() || "-"}`];
+    if (opts.expected) out.push(`송금 예상일: ${opts.expected}`);
+    return out.join("\n");
+  }
   const products = itemsOf(f)
     .map((i) => i.product)
     .filter(Boolean)
@@ -54,6 +59,14 @@ function productsOf(f: Fields): string {
 /** "계약기간: 11월 | 계약 조건: 틱톡샵 영상 3개, 비용 $350 | 제품: 프로투" */
 export function termsLine(f: Fields): string {
   const months = contractMonths(f);
+  if (f.invoiceOnly) {
+    // No agreement: say what the invoice is for instead of contract terms.
+    const what = isLive(f) ? `라이브 ${f.hours || 0}시간 (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})` : invoiceLine(f);
+    const parts = [`인보이스: ${what}`, `비용 ${money(f.fee, f.currency)}`];
+    if (months) parts.unshift(`기간: ${months}`);
+    if (!isLive(f) && productsOf(f)) parts.push(`제품: ${productsOf(f)}`);
+    return parts.join(" | ");
+  }
   if (isLive(f)) {
     const live = [`틱톡샵 라이브 ${f.hours || 0}시간`, `비용 ${money(f.fee, f.currency)} (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})`];
     if (Number(f.commissionPct) > 0) live.push(`커미션 ${f.commissionPct}%`);

@@ -221,9 +221,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       )}
                     </td>
                     <td>
-                      <div className="nowrap">
-                        {fmtDate(lang, d.fields.startDate) || "—"} → {fmtDate(lang, d.fields.endDate) || "—"}
-                      </div>
+                      {(d.fields.startDate || d.fields.endDate || !d.fields.invoiceOnly) && (
+                        <div className="nowrap">
+                          {fmtDate(lang, d.fields.startDate) || "—"} → {fmtDate(lang, d.fields.endDate) || "—"}
+                        </div>
+                      )}
+                      {d.fields.invoiceOnly && (
+                        <div className="small" style={{ marginTop: 4 }}>
+                          <span className="kind-tag kind-inv">INVOICE</span>
+                        </div>
+                      )}
                       {isLive(d.fields) ? (
                         <div className="small" style={{ marginTop: 4 }}>
                           <span className="kind-tag">LIVE</span> {t("{hours} hours x {rate}", { hours: d.fields.hours || 0, rate: money(Number(d.fields.hourlyRate) || 0, d.fields.currency) })}

@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { saveDeal } from "@/app/(app)/deals/actions";
 import { useT } from "@/components/Lang";
-import { ContractDoc } from "@/components/Document";
-import { COUNTRIES, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
+import { ContractDoc, InvoiceDoc } from "@/components/Document";
+import { COUNTRIES, EMPTY_BILLING, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
 
 type Props = { dealId: string | null; initialFields: Fields; initialClauses: Clause[]; live: boolean };
 
@@ -53,6 +53,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
     setOpen(id);
   };
   const isLiveDeal = f.kind === "live";
+  // Invoice only: no agreement, so no clauses and only the fields the invoice shows.
+  const inv = f.invoiceOnly === true;
   const standard = defaultClauses(f.kind);
   const removed = standard.filter((d) => !clauses.some((c) => c.id === d.id));
 
@@ -95,7 +97,11 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
 
       {tab === "preview" ? (
         <div className="paper-wrap">
-          <ContractDoc fields={{ ...f, talentName: f.talentName || f.handle }} clauses={clauses.filter((c) => c.body.trim())} />
+          {inv ? (
+            <InvoiceDoc fields={f} billing={EMPTY_BILLING} />
+          ) : (
+            <ContractDoc fields={{ ...f, talentName: f.talentName || f.handle }} clauses={clauses.filter((c) => c.body.trim())} />
+          )}
         </div>
       ) : (
         <>
@@ -109,6 +115,16 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
               <button type="button" aria-pressed={isLiveDeal} onClick={() => switchKind("live")} disabled={live}>
                 <strong>{t("Live")}</strong>
                 <span>{t("Livestream hosting: schedule, hourly rate, hours")}</span>
+              </button>
+            </div>
+            <div className="kind" role="group" aria-label={t("Document")} style={{ marginTop: 10 }}>
+              <button type="button" aria-pressed={!inv} onClick={() => set("invoiceOnly", false)} disabled={live}>
+                <strong>{t("Agreement + invoice")}</strong>
+                <span>{t("The creator signs the agreement and confirms the invoice")}</span>
+              </button>
+              <button type="button" aria-pressed={inv} onClick={() => setF((p) => ({ ...p, invoiceOnly: true, items: p.items.every((i) => !i.product) ? [{ product: "", count: 0 }] : p.items }))} disabled={live}>
+                <strong>{t("Invoice only")}</strong>
+                <span>{t("No agreement: the creator enters bank details and confirms the invoice")}</span>
               </button>
             </div>
             {live && <p className="hint">{t("The type cannot be changed after the link is created.")}</p>}
@@ -153,6 +169,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                     <span>{t("Contract ends *")}</span>
                     <input {...text("endDate")} type="date" />
                   </label>
+                  {!inv && (
+                  <>
                   <label className="field span-2">
                     <span>{t("Date and time of the sessions")}</span>
                     <input {...text("liveSchedule")} placeholder="e.g. Tue & Thu 7-9 PM ET, to be confirmed 24 hours ahead" />
@@ -161,6 +179,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                     <span>{t("Session length")}</span>
                     <input {...text("sessionLength")} />
                   </label>
+                  </>
+                  )}
                 </div>
               </section>
               <section className="card">
@@ -182,10 +202,12 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                       <option>EUR</option>
                     </select>
                   </label>
+                  {!inv && (
                   <label className="field">
                     <span>{t("Commission % (0 for none)")}</span>
                     <input {...number("commissionPct")} step="0.1" />
                   </label>
+                  )}
                 </div>
                 <p className="hint">
                   {t("Invoice total: {hours} hours x {rate} = {total}", { hours: f.hours || 0, rate: money(Number(f.hourlyRate) || 0, f.currency), total: money(liveFee(f), f.currency) })}
@@ -195,12 +217,12 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
           ) : (
             <>
           <section className="card">
-            <h2>{t("Deal terms")}</h2>
+            <h2>{inv ? t("Products and videos (optional)") : t("Deal terms")}</h2>
             <div className="grid">
               <div className="span-2 items">
                 <div className="items-head">
-                  <span>{t("Product *")}</span>
-                  <span>{t("Videos *")}</span>
+                  <span>{inv ? t("Product") : t("Product *")}</span>
+                  <span>{inv ? t("Videos") : t("Videos *")}</span>
                 </div>
                 {f.items.map((it, i) => (
                   <div key={i} className="items-row">
@@ -218,6 +240,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                   <span className="muted small">{t("Total: {n} videos", { n: f.deliverableCount })}</span>
                 </div>
               </div>
+              {!inv && (
+              <>
               <label className="field">
                 <span>{t("Effective date *")}</span>
                 <input {...text("effectiveDate")} type="date" />
@@ -238,6 +262,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                 <span>{t("Deliverable type")}</span>
                 <input {...text("deliverableType")} />
               </label>
+              </>
+              )}
             </div>
           </section>
 
@@ -256,10 +282,12 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
                   <option>EUR</option>
                 </select>
               </label>
+              {!inv && (
               <label className="field">
                 <span>{t("Commission % (0 for none)")}</span>
                 <input {...number("commissionPct")} step="0.1" />
               </label>
+              )}
               <label className="field">
                 <span>{t("Invoice line description")}</span>
                 <input {...text("invoiceDescription")} />
@@ -271,6 +299,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
             </>
           )}
 
+          {!inv && (
           <section className="card">
             <h2>{t("Clauses")}</h2>
             <p className="hint">
@@ -336,6 +365,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
               ))}
             </div>
           </section>
+          )}
         </>
       )}
 

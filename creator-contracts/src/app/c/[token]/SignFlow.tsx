@@ -29,6 +29,9 @@ export default function SignFlow({ token, fields, clauses }: { token: string; fi
   const [changing, setChanging] = useState(false);
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
+  // Invoice only: no agreement to review, so the steps start at the payment details.
+  const inv = fields.invoiceOnly === true;
+  const step = (n: number) => (inv ? n - 1 : n);
 
   const sign = (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,12 +62,16 @@ export default function SignFlow({ token, fields, clauses }: { token: string; fi
 
   return (
     <form onSubmit={sign}>
-      <h2 className="stepline">
-        <span>1</span> Review the agreement
-      </h2>
-      <div className="paper-wrap">
-        <ContractDoc fields={fields} clauses={clauses} />
-      </div>
+      {!inv && (
+        <>
+          <h2 className="stepline">
+            <span>1</span> Review the agreement
+          </h2>
+          <div className="paper-wrap">
+            <ContractDoc fields={fields} clauses={clauses} />
+          </div>
+        </>
+      )}
 
       <div className="card changes">
         {changing ? (
@@ -88,13 +95,13 @@ export default function SignFlow({ token, fields, clauses }: { token: string; fi
             <button type="button" className="linkish" onClick={() => setChanging(true)}>
               Request changes
             </button>{" "}
-            instead of signing.
+            instead of {inv ? "confirming" : "signing"}.
           </p>
         )}
       </div>
 
       <h2 className="stepline">
-        <span>2</span> Your payment details
+        <span>{step(2)}</span> Your payment details
       </h2>
       <div className="card">
         <p className="hint">We use these to pay you and to fill in your invoice. Fill in what applies to your bank; leave the rest empty.</p>
@@ -118,15 +125,17 @@ export default function SignFlow({ token, fields, clauses }: { token: string; fi
       </div>
 
       <h2 className="stepline">
-        <span>3</span> Check your invoice
+        <span>{step(3)}</span> Check your invoice
       </h2>
-      <p className="hint">We prepared this invoice for you from the agreement and the details above. You do not need to send your own.</p>
+      <p className="hint">
+        {inv ? "We prepared this invoice for you from the details above. You do not need to send your own." : "We prepared this invoice for you from the agreement and the details above. You do not need to send your own."}
+      </p>
       <div className="paper-wrap">
         <InvoiceDoc fields={fields} billing={billing} />
       </div>
 
       <h2 className="stepline">
-        <span>4</span> Sign
+        <span>{step(4)}</span> {inv ? "Confirm" : "Sign"}
       </h2>
       <div className="card">
         <div className="grid">
@@ -139,20 +148,21 @@ export default function SignFlow({ token, fields, clauses }: { token: string; fi
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
           <label className="field span-2">
-            <span>Type your name to sign *</span>
+            <span>{inv ? "Type your name to confirm *" : "Type your name to sign *"}</span>
             <input className="sig-input" value={signature} required onChange={(e) => setSignature(e.target.value)} placeholder="Your signature" autoComplete="off" />
           </label>
         </div>
         <label className="check">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
           <span>
-            I have read and agree to this agreement, I confirm the invoice and payment details above are correct, and I agree that typing my
-            name is my legal electronic signature.
+            {inv
+              ? "I confirm the invoice and payment details above are correct, and I agree that typing my name is my legal electronic signature."
+              : "I have read and agree to this agreement, I confirm the invoice and payment details above are correct, and I agree that typing my name is my legal electronic signature."}
           </span>
         </label>
         {error && <p className="alert alert-warn">{error}</p>}
         <button className="btn btn-primary btn-lg btn-block" disabled={pending}>
-          {pending ? "Signing…" : "Sign agreement and confirm invoice"}
+          {pending ? (inv ? "Sending…" : "Signing…") : inv ? "Confirm invoice" : "Sign agreement and confirm invoice"}
         </button>
       </div>
     </form>

@@ -63,6 +63,8 @@ export function ContractDoc({
   billing?: Billing | null;
   signature?: Signature | null;
 }) {
+  // An invoice-only deal has no agreement to show.
+  if (fields.invoiceOnly) return null;
   return (
     <article className="doc">
       <Letterhead />
