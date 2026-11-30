@@ -4,6 +4,22 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  // one card per video, with versions
+  "Video {n}": "영상 {n}",
+  "Version {n}": "버전 {n}",
+  Review: "검토",
+  "Draft sent": "드래프트",
+  "Feedback sent. Waiting for the creator to upload a new version.": "피드백을 보냈습니다. 크리에이터가 새 버전을 올리기를 기다리는 중입니다.",
+  "Your turn: the creator sent version {n}. Check it against your earlier feedback, then approve or ask for changes.": "내 차례: 크리에이터가 수정본(버전 {n})을 보냈습니다. 아래 이전 피드백과 비교해 보고 승인하거나 수정 요청하세요.",
+  "Your turn: watch the draft, then approve or ask for changes.": "내 차례: 드래프트를 확인하고 승인하거나 수정 요청하세요.",
+  "Approved. Waiting for the creator to post it and send the link and Spark code.": "승인했습니다. 크리에이터가 게시하고 링크와 스파크 코드를 보내기를 기다리는 중입니다.",
+  "Done. This video is posted.": "완료. 이 영상은 게시됐습니다.",
+  "Creator's note": "크리에이터 메모",
+  "Earlier versions and their feedback ({n})": "이전 버전과 보낸 피드백 ({n})",
+  "{n} need a new version": "수정본 대기 {n}",
+  "Your to-do": "내 할 일",
+  "A newer version of this video was sent. Review that one.": "이 영상의 새 버전이 올라왔습니다. 새 버전을 검토하세요.",
+  "Feedback sent. Waiting for a new version of {n} video(s)": "피드백 보냄. 영상 {n}개 수정본 대기",
   // feedback pinned to moments in a draft video
   "Drag on the video to draw a box (optional)": "영상 위를 드래그해서 네모를 그리세요 (선택)",
   "Feedback at {time}": "{time} 지점 피드백",

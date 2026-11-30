@@ -44,7 +44,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
               ? "Your invoice is confirmed and on file. There is nothing else you need to send here."
               : isLive(deal.fields)
               ? "Your agreement is signed and your invoice is on file. There is nothing else you need to send here. Confirm each livestream session with your d'Alba manager at least 24 hours ahead."
-              : "Your agreement is signed and your invoice is on file. For each video: upload a draft below, wait for our approval, then post it and send its link and Spark code here. Keep this page's link."}
+              : "Your agreement is signed and your invoice is on file. Each video has its own card below: upload a draft, we approve it or send feedback, you upload a new version in the same card if needed, then you post it and enter its link and Spark code. Keep this page's link."}
           </p>
           <dl className="hero-stats" hidden={inv || isLive(deal.fields)}>
             <div>
@@ -58,8 +58,8 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
               <dd>{left}</dd>
             </div>
             <div>
-              <dt>Drafts in review</dt>
-              <dd>{vp.pending}</dd>
+              <dt>Need your changes</dt>
+              <dd>{vp.fix}</dd>
             </div>
             <div>
               <dt>Post by</dt>

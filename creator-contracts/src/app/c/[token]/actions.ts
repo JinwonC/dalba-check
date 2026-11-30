@@ -94,7 +94,7 @@ export async function requestChanges(token: string, message: string): Promise<Cr
 const short = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
 /** Creator sends a draft of one video for review. */
-export async function submitDraft(token: string, item: number, rawUrl: string, rawNote: string, upload?: DraftFile): Promise<CreatorResult> {
+export async function submitDraft(token: string, item: number, rawUrl: string, rawNote: string, upload?: DraftFile, revises?: string): Promise<CreatorResult> {
   const deal = await getDealByToken(token);
   if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
   let file: DraftFile | undefined;
@@ -108,7 +108,7 @@ export async function submitDraft(token: string, item: number, rawUrl: string, r
   if (!file && !url) return { error: "Choose a video to upload, or paste the full link to your draft starting with https://" };
   const res = await updateDeal(deal.id, "creator", (d) => {
     if (d.content_done_at) return { error: "The content is already confirmed. Contact your d'Alba manager." };
-    const problem = addDraft(d, item, url, short(rawNote, 500), file);
+    const problem = addDraft(d, item, url, short(rawNote, 500), file, revises ? String(revises).slice(0, 40) : undefined);
     return problem ? { error: problem } : { event: "draft_submitted", detail: url || file?.name };
   });
   if ("error" in res) {

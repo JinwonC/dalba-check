@@ -520,3 +520,31 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .vpick input { max-width: 100%; }
 .av-layer.placing { touch-action: none; user-select: none; -webkit-user-select: none; }
 .av-box { position: absolute; border: 3px solid var(--yellow); border-radius: 4px; box-shadow: 0 0 0 2px #141414, inset 0 0 0 2px #141414; background: rgba(242, 192, 41, 0.14); pointer-events: none; }
+
+/* One card per video, with its versions */
+.vtodo { border: 1px solid var(--ink); border-left-width: 6px; background: var(--yellow-wash); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+.vtodo ul { margin: 4px 0 0; padding-left: 18px; }
+.vcard { gap: 10px; padding: 14px; }
+.vcard-mine { border: 2px solid var(--ink); }
+.vname { font-size: 16px; }
+.vver { font-size: 12px; font-weight: 700; border: 1px solid var(--ink); border-radius: 999px; padding: 1px 8px; }
+.vsteps { list-style: none; display: flex; gap: 4px; margin: 0 0 0 auto; padding: 0; font-size: 11px; font-weight: 700; color: #a8a498; }
+.vsteps li { padding: 2px 8px; border-radius: 999px; background: #efeee8; }
+.vsteps li.done { background: var(--ink); color: #fff; }
+.vsteps li.now { background: var(--yellow); color: var(--ink); }
+.vnext { margin: 0; font-size: 14px; color: var(--muted); }
+.vnext.mine { color: var(--ink); font-weight: 700; background: var(--yellow); border-radius: 8px; padding: 8px 10px; }
+.vversion { display: grid; gap: 6px; }
+.vrevise { border: 2px solid var(--ink); border-style: solid; background: var(--surface); margin-bottom: 0; }
+.vhistory { border-top: 1px solid var(--line); padding-top: 8px; }
+.vhistory > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.vhistory[open] > summary { margin-bottom: 10px; }
+.vold { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #f7f6f1; margin-bottom: 8px; }
+.vold .av-stage video { max-height: 38vh; }
+.vtip { margin: -2px 0 8px; }
+.vcard-approved { background: var(--surface); }
+@media (max-width: 560px) { .vsteps { margin-left: 0; width: 100%; } }
+/* Keep cards inside a narrow phone screen: grid children may shrink below their content width. */
+.vcards, .vcard, .vform, .vversion, .av, .vplayer { grid-template-columns: minmax(0, 1fr); }
+.vcard, .vgroup { min-width: 0; max-width: 100%; }
+.vpick input { width: 100%; }
