@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { Draft, Video, VideoGroup } from "@/lib/deals";
+import { upload } from "@vercel/blob/client";
+import type { Draft, DraftFile, Video, VideoGroup } from "@/lib/deals";
+import { MAX_DRAFT_BYTES } from "@/lib/template";
 
 // Kept here, not imported from lib/deals, because that file is server-only.
 const readyDrafts = (g: VideoGroup) => g.drafts.filter((d) => d.status === "approved" && !g.videos.some((v) => v.draft === d.id));
@@ -12,7 +14,7 @@ type Result = { error: string } | { ok: true } | undefined;
 
 /** What each side can do. The creator page passes the first four, the manager page the last four. */
 export type VideoActions = {
-  submitDraft?: (item: number, url: string, note: string) => Promise<Result>;
+  submitDraft?: (item: number, url: string, note: string, file?: DraftFile) => Promise<Result>;
   withdrawDraft?: (draftId: string) => Promise<Result>;
   publish?: (draftId: string, url: string, spark: string) => Promise<Result>;
   review?: (draftId: string, approve: boolean, feedback: string) => Promise<Result>;
@@ -46,7 +48,12 @@ function Link({ url }: { url: string }) {
   );
 }
 
-function DraftCard({ d, video, creator, a }: { d: Draft; video?: Video; creator: boolean; a: VideoActions }) {
+/** Where files go and where they play from. `upload` is only given on the creator page. */
+export type VideoFiles = { playBase: string; upload?: { url: string; prefix: string } };
+
+const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+
+function DraftCard({ d, video, creator, a, files }: { d: Draft; video?: Video; creator: boolean; a: VideoActions; files: VideoFiles }) {
   const t = useT();
   const { run, error, pending } = useRun();
   const [url, setUrl] = useState("");
@@ -65,9 +72,24 @@ function DraftCard({ d, video, creator, a }: { d: Draft; video?: Video; creator:
           {d.reviewed_at && ` · ${t("reviewed {date}", { date: day(d.reviewed_at) })}`}
         </span>
       </div>
-      <div className="vcard-line">
-        <span className="vlabel">{t("Draft video")}</span> <Link url={d.url} />
-      </div>
+      {d.file ? (
+        <div className="vplayer">
+          {/* The browser's own controls give play, pause and seeking. */}
+          <video controls playsInline preload="metadata" src={`${files.playBase}/${d.id}`} />
+          <span className="muted small">
+            {d.file.name} · {mb(d.file.size)} ·{" "}
+            <a href={`${files.playBase}/${d.id}`} download={d.file.name}>
+              {t("Download")}
+            </a>
+          </span>
+        </div>
+      ) : d.url ? (
+        <div className="vcard-line">
+          <span className="vlabel">{t("Draft video")}</span> <Link url={d.url} />
+        </div>
+      ) : (
+        <p className="small muted">{t("The uploaded draft file was removed after review.")}</p>
+      )}
       {d.note && <p className="small pre">{d.note}</p>}
       {state === "changes" && d.feedback && (
         <p className="vfeedback">
@@ -198,10 +220,45 @@ function LooseVideo({ v, a }: { v: Video; a: VideoActions }) {
   );
 }
 
-function Group({ g, creator, a }: { g: VideoGroup; creator: boolean; a: VideoActions }) {
+function Group({ g, creator, a, files }: { g: VideoGroup; creator: boolean; a: VideoActions; files: VideoFiles }) {
   const t = useT();
   const { run, error, pending } = useRun();
+  const router = useRouter();
   const [url, setUrl] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [upError, setUpError] = useState<string | null>(null);
+  const [byLink, setByLink] = useState(!files.upload);
+
+  // Upload the chosen video from the browser, then record it as a draft.
+  const sendFile = async () => {
+    if (!file || !files.upload || !a.submitDraft) return;
+    setUpError(null);
+    if (!file.type.startsWith("video/")) return setUpError(t("Choose a video file."));
+    if (file.size > MAX_DRAFT_BYTES) return setUpError(t("This video is larger than {n}. Send a link instead, or export a smaller file.", { n: mb(MAX_DRAFT_BYTES) }));
+    setProgress(0);
+    try {
+      const safe = file.name.replace(/[^\w.-]+/g, "_").slice(-80) || "video.mp4";
+      const blob = await upload(`${files.upload.prefix}${safe}`, file, {
+        access: "private",
+        handleUploadUrl: files.upload.url,
+        contentType: file.type,
+        multipart: file.size > 20 * 1024 * 1024,
+        onUploadProgress: (e) => setProgress(Math.round(e.percentage)),
+      });
+      const res = await a.submitDraft(g.item, "", note, { key: blob.pathname, name: file.name, size: file.size, type: file.type });
+      if (res && "error" in res) setUpError(res.error);
+      else {
+        setFile(null);
+        setNote("");
+        router.refresh();
+      }
+    } catch (e) {
+      setUpError(t("The upload failed. Check your connection and try again.") + (e instanceof Error && e.message ? ` (${e.message})` : ""));
+    } finally {
+      setProgress(null);
+    }
+  };
   const [note, setNote] = useState("");
   const [spark, setSpark] = useState("");
   const left = Math.max(0, g.count - g.videos.length);
@@ -228,7 +285,7 @@ function Group({ g, creator, a }: { g: VideoGroup; creator: boolean; a: VideoAct
       ) : (
         <ol className="vcards">
           {g.drafts.map((d) => (
-            <DraftCard key={d.id} d={d} video={g.videos.find((v) => v.draft === d.id)} creator={creator} a={a} />
+            <DraftCard key={d.id} d={d} video={g.videos.find((v) => v.draft === d.id)} creator={creator} a={a} files={files} />
           ))}
           {loose.map((v) => (
             <LooseVideo key={v.id} v={v} a={a} />
@@ -241,6 +298,7 @@ function Group({ g, creator, a }: { g: VideoGroup; creator: boolean; a: VideoAct
           className="vform vnew"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!byLink) return void sendFile();
             run(
               () => a.submitDraft!(g.item, url, note),
               () => {
@@ -251,12 +309,34 @@ function Group({ g, creator, a }: { g: VideoGroup; creator: boolean; a: VideoAct
           }}
         >
           <strong className="small">{t("Send a draft for review")}</strong>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("Link to your draft (Google Drive, Dropbox, …)")} required inputMode="url" autoComplete="off" aria-label={t("Link to your draft (Google Drive, Dropbox, …)")} />
+          {byLink ? (
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("Link to your draft (Google Drive, Dropbox, …)")} required inputMode="url" autoComplete="off" aria-label={t("Link to your draft (Google Drive, Dropbox, …)")} />
+          ) : (
+            <label className="vpick">
+              {/* On a phone this opens the photo library; no capture attribute, so it is not limited to the camera. */}
+              <input type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={progress !== null} />
+              <span>{file ? `${file.name} · ${mb(file.size)}` : t("Choose a video from your phone or computer")}</span>
+            </label>
+          )}
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Note for d'Alba (optional)")} autoComplete="off" aria-label={t("Note for d'Alba (optional)")} maxLength={500} />
-          <button className="btn btn-primary" disabled={pending}>
-            {pending ? t("Sending…") : t("Send draft")}
+          {progress !== null && (
+            <div className="vprogress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+              <span style={{ width: `${progress}%` }} />
+              <em>{t("Uploading… {n}%. Keep this page open.", { n: progress })}</em>
+            </div>
+          )}
+          <button className="btn btn-primary" disabled={pending || progress !== null || (!byLink && !file)}>
+            {pending || progress !== null ? t("Sending…") : byLink ? t("Send draft") : t("Upload and send draft")}
           </button>
-          <small className="muted">{t("Make sure anyone with the link can view it. Do not post the video until the draft is approved.")}</small>
+          {upError && <p className="alert alert-warn">{upError}</p>}
+          <small className="muted">
+            {byLink ? t("Make sure anyone with the link can view it.") : t("Up to {n}. Use Wi-Fi for large videos.", { n: mb(MAX_DRAFT_BYTES) })} {t("Do not post the video until the draft is approved.")}{" "}
+            {files.upload && (
+              <button type="button" className="linkish" onClick={() => setByLink(!byLink)} disabled={progress !== null}>
+                {byLink ? t("Upload a video file instead") : t("Send a link instead")}
+              </button>
+            )}
+          </small>
         </form>
       )}
       {!creator && a.addVideo && left > 0 && (
@@ -289,11 +369,11 @@ function Group({ g, creator, a }: { g: VideoGroup; creator: boolean; a: VideoAct
 }
 
 /** Per product: drafts in review, approved drafts waiting to be posted, and posted videos with their Spark codes. */
-export default function VideoFlow({ groups, role, actions }: { groups: VideoGroup[]; role: "creator" | "manager"; actions: VideoActions }) {
+export default function VideoFlow({ groups, role, actions, files }: { groups: VideoGroup[]; role: "creator" | "manager"; actions: VideoActions; files: VideoFiles }) {
   return (
     <>
       {groups.map((g) => (
-        <Group key={g.item} g={g} creator={role === "creator"} a={actions} />
+        <Group key={g.item} g={g} creator={role === "creator"} a={actions} files={files} />
       ))}
     </>
   );

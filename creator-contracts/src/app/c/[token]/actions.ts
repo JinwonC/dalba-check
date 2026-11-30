@@ -5,7 +5,8 @@ import { after } from "next/server";
 import { notifyDraft, notifySigned } from "@/lib/notify";
 import { revalidatePath } from "next/cache";
 import { encryptJson, sha256 } from "@/lib/crypto";
-import { addDraft, getDealByToken, publishDraft, updateDeal } from "@/lib/deals";
+import { addDraft, draftPrefix, getDealByToken, publishDraft, updateDeal, type DraftFile } from "@/lib/deals";
+import { exists, remove } from "@/lib/store";
 import { cleanUrl } from "@/lib/url-check";
 import { EMPTY_BILLING, canonicalDocument, type Billing, type Signature } from "@/lib/template";
 
@@ -93,23 +94,33 @@ export async function requestChanges(token: string, message: string): Promise<Cr
 const short = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
 /** Creator sends a draft of one video for review. */
-export async function submitDraft(token: string, item: number, rawUrl: string, rawNote: string): Promise<CreatorResult> {
+export async function submitDraft(token: string, item: number, rawUrl: string, rawNote: string, upload?: DraftFile): Promise<CreatorResult> {
   const deal = await getDealByToken(token);
   if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
-  const url = cleanUrl(rawUrl);
-  if (!url) return { error: "Paste the full link to your draft, starting with https://" };
+  let file: DraftFile | undefined;
+  if (upload) {
+    // The file was uploaded by the browser; accept it only if it is in this deal's own folder and really there.
+    const key = String(upload.key || "");
+    if (!key.startsWith(draftPrefix(deal.id)) || key.includes("..") || !(await exists(key))) return { error: "The upload did not finish. Please try again." };
+    file = { key, name: short(upload.name, 200) || "video", size: Number(upload.size) || 0, type: /^video\//.test(String(upload.type)) ? String(upload.type).slice(0, 60) : "video/mp4" };
+  }
+  const url = file ? "" : cleanUrl(rawUrl);
+  if (!file && !url) return { error: "Choose a video to upload, or paste the full link to your draft starting with https://" };
   const res = await updateDeal(deal.id, "creator", (d) => {
     if (d.content_done_at) return { error: "The content is already confirmed. Contact your d'Alba manager." };
-    const problem = addDraft(d, item, url, short(rawNote, 500));
-    return problem ? { error: problem } : { event: "draft_submitted", detail: url };
+    const problem = addDraft(d, item, url, short(rawNote, 500), file);
+    return problem ? { error: problem } : { event: "draft_submitted", detail: url || file?.name };
   });
-  if ("error" in res) return res;
+  if ("error" in res) {
+    if (file) await remove(file.key);
+    return res;
+  }
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "";
   const saved = res.deal;
   after(async () => {
     try {
-      await notifyDraft({ to: saved.manager_email ?? "", manager: saved.manager, handle: saved.fields.handle, draftUrl: url, dealUrl: `https://${host}/deals/${saved.id}` });
+      await notifyDraft({ to: saved.manager_email ?? "", manager: saved.manager, handle: saved.fields.handle, draftUrl: url || `https://${host}/deals/${saved.id}`, dealUrl: `https://${host}/deals/${saved.id}` });
     } catch (e) {
       console.error("draft notification failed", e);
     }
@@ -122,14 +133,17 @@ export async function submitDraft(token: string, item: number, rawUrl: string, r
 export async function withdrawDraft(token: string, draftId: string): Promise<CreatorResult> {
   const deal = await getDealByToken(token);
   if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
+  let gone: string | undefined;
   const res = await updateDeal(deal.id, "creator", (d) => {
     const hit = (d.drafts ?? []).find((x) => x.id === draftId);
     if (!hit) return { error: "Draft not found." };
     if (hit.status !== "pending") return { error: "This draft was already reviewed." };
+    gone = hit.file?.key;
     d.drafts = (d.drafts ?? []).filter((x) => x.id !== draftId);
-    return { event: "draft_withdrawn", detail: hit.url };
+    return { event: "draft_withdrawn", detail: hit.url || hit.file?.name };
   });
   if ("error" in res) return res;
+  if (gone) await remove(gone);
   revalidatePath(`/c/${token}`);
   return { ok: true };
 }
@@ -142,11 +156,18 @@ export async function publishVideo(token: string, draftId: string, rawUrl: strin
   if (!url) return { error: "Paste the full link to your posted video, starting with https://" };
   const spark = short(rawSpark, 300);
   if (!spark) return { error: "Enter the Spark code for this video." };
+  let posted: string | undefined;
   const res = await updateDeal(deal.id, "creator", (d) => {
     const problem = publishDraft(d, draftId, url, spark, "creator");
-    return problem ? { error: problem } : { event: "video_added", detail: url };
+    if (problem) return { error: problem };
+    // The video is live now, so the uploaded draft file is no longer needed.
+    const draft = (d.drafts ?? []).find((x) => x.id === draftId);
+    posted = draft?.file?.key;
+    if (draft?.file) draft.file = undefined;
+    return { event: "video_added", detail: url };
   });
   if ("error" in res) return res;
+  if (posted) await remove(posted);
   revalidatePath(`/c/${token}`);
   return { ok: true };
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { billingOf, getDealByToken, updateDeal, videoGroups, videoProgress } from "@/lib/deals";
+import { billingOf, draftPrefix, getDealByToken, updateDeal, videoGroups, videoProgress } from "@/lib/deals";
 import { isInvoiceOnly, isLive, longDate } from "@/lib/template";
 import VideoFlow from "@/components/VideoFlow";
 import { LangProvider } from "@/components/Lang";
@@ -44,7 +44,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
               ? "Your invoice is confirmed and on file. There is nothing else you need to send here."
               : isLive(deal.fields)
               ? "Your agreement is signed and your invoice is on file. There is nothing else you need to send here. Confirm each livestream session with your d'Alba manager at least 24 hours ahead."
-              : "Your agreement is signed and your invoice is on file. For each video: send us a draft below, wait for our approval, then post it and send its link and Spark code here. Keep this page's link."}
+              : "Your agreement is signed and your invoice is on file. For each video: upload a draft below, wait for our approval, then post it and send its link and Spark code here. Keep this page's link."}
           </p>
           <dl className="hero-stats" hidden={inv || isLive(deal.fields)}>
             <div>
@@ -73,6 +73,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
             <VideoFlow
               groups={videoGroups(deal)}
               role="creator"
+              files={{ playBase: `/c/${token}/draft`, upload: deal.content_done_at ? undefined : { url: `/c/${token}/upload`, prefix: draftPrefix(deal.id) } }}
               actions={{
                 submitDraft: submitDraft.bind(null, token),
                 withdrawDraft: withdrawDraft.bind(null, token),

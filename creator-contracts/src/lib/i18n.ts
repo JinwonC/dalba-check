@@ -4,6 +4,8 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  Download: "내려받기",
+  "The uploaded draft file was removed after review.": "업로드된 드래프트 파일은 검토가 끝나 삭제됐습니다.",
   All: "전체",
   Save: "저장",
   // campaigns

@@ -106,3 +106,71 @@ export async function mutate<T>(key: string, fn: (current: T | null) => T | { er
   await writeText(key, JSON.stringify(next));
   return { value: next as T };
 }
+
+export const blobStore = () => useBlob;
+
+/** True if a stored file exists. */
+export async function exists(key: string): Promise<boolean> {
+  if (useBlob) return (await list({ prefix: key, limit: 5 })).blobs.some((b) => b.pathname === key);
+  try {
+    await fs.access(path.join(localDir, key));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Delete every file under a prefix (used for a deal's uploaded draft videos). */
+export async function removePrefix(prefix: string): Promise<void> {
+  if (useBlob) {
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix, limit: 1000, cursor });
+      if (page.blobs.length) await del(page.blobs.map((b) => b.url));
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return;
+  }
+  await fs.rm(path.join(localDir, prefix), { recursive: true, force: true });
+}
+
+/**
+ * A stored file as an HTTP response body, honouring a Range header so a
+ * browser can play and seek a video (Safari will not play without ranges).
+ */
+export async function streamFile(key: string, range: string | null, fallbackType: string): Promise<Response> {
+  const base = { "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" };
+  if (useBlob) {
+    const r = await get(key, { access: "private", ...(range ? { headers: { Range: range } } : {}) });
+    if (!r || !r.stream) return new Response("Not found", { status: 404 });
+    const h = new Headers(base);
+    h.set("Content-Type", r.headers.get("content-type") || fallbackType);
+    for (const k of ["content-length", "content-range"]) {
+      const v = r.headers.get(k);
+      if (v) h.set(k, v);
+    }
+    return new Response(r.stream, { status: r.headers.get("content-range") ? 206 : 200, headers: h });
+  }
+  const file = path.join(localDir, key);
+  let size: number;
+  try {
+    size = (await fs.stat(file)).size;
+  } catch {
+    return new Response("Not found", { status: 404 });
+  }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range || "");
+  if (!m || (!m[1] && !m[2])) {
+    return new Response(new Uint8Array(await fs.readFile(file)), { headers: { ...base, "Content-Type": fallbackType, "Content-Length": String(size) } });
+  }
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start > end || start >= size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  const fh = await fs.open(file, "r");
+  try {
+    const buf = Buffer.alloc(end - start + 1);
+    await fh.read(buf, 0, buf.length, start);
+    return new Response(new Uint8Array(buf), { status: 206, headers: { ...base, "Content-Type": fallbackType, "Content-Length": String(buf.length), "Content-Range": `bytes ${start}-${end}/${size}` } });
+  } finally {
+    await fh.close();
+  }
+}

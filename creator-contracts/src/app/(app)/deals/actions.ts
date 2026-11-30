@@ -4,12 +4,12 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
-import { cleanCampaign, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
+import { cleanCampaign, draftPrefix, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
 import { appendRequestRow, sheetConfigured } from "@/lib/sheets";
-import { writeBytes } from "@/lib/store";
+import { removePrefix, writeBytes } from "@/lib/store";
 import { defaultFields, joinNames, liveFee, type Clause, type Fields, type Item } from "@/lib/template";
 
 function cleanFields(input: Partial<Fields>): Fields {
@@ -278,8 +278,11 @@ export async function markContentDone(id: string) {
   await change(id, (d) => {
     if (!d.executed_at) return { error: "Mark the company stamp as received first" };
     d.content_done_at ??= now();
+    // Uploaded draft videos are only needed while the content is being reviewed.
+    for (const x of d.drafts ?? []) x.file = undefined;
     return { event: "content_done" };
   });
+  await removePrefix(draftPrefix(id));
 }
 
 export async function undoContentDone(id: string) {

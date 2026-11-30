@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { decryptJson } from "./crypto";
-import { listKeys, mutate, readText, remove } from "./store";
+import { listKeys, mutate, readText, remove, removePrefix } from "./store";
 import { customCount, itemsOf, type Billing, type Clause, type Fields, type Signature } from "./template";
 
 // Storage layout (private store):
@@ -31,7 +31,10 @@ export type Stamps = {
 export type Draft = {
   id: string;
   item: number;
+  /** Link to the draft, or "" when the creator uploaded the video file here. */
   url: string;
+  /** Video uploaded straight to this site; removed once the video is posted or the content is confirmed. */
+  file?: DraftFile;
   note?: string;
   at: string;
   status: "pending" | "approved" | "changes";
@@ -39,6 +42,9 @@ export type Draft = {
   reviewed_at?: string;
   reviewed_by?: string;
 };
+export type DraftFile = { key: string; name: string; size: number; type: string };
+/** Where a deal's uploaded draft videos are stored. */
+export const draftPrefix = (dealId: string) => `drafts/${dealId}/`;
 export type Video = { id: string; item: number; url: string; at: string; by: string; spark?: string; draft?: string };
 export type VideoGroup = { item: number; product: string; count: number; videos: Video[]; drafts: Draft[]; open: number };
 type WithVideos = { fields: Fields; videos?: Video[]; drafts?: Draft[] };
@@ -75,12 +81,12 @@ export function videoProgress(d: WithVideos): VideoProgress {
 
 // The functions below mutate a deal document and return an error message or null.
 
-export function addDraft(d: Deal, item: number, url: string, note: string): string | null {
+export function addDraft(d: Deal, item: number, url: string, note: string, file?: DraftFile): string | null {
   const group = videoGroups(d).find((g) => g.item === item);
   if (!group) return "Product not found.";
   if (group.open <= 0) return "Every video for this product already has a draft in review, approved or posted.";
-  if ((d.drafts ?? []).some((x) => x.url === url && x.status !== "changes")) return "This draft link was already submitted.";
-  d.drafts = [...(d.drafts ?? []), { id: newId(), item, url, ...(note ? { note } : {}), at: now(), status: "pending" }];
+  if (url && (d.drafts ?? []).some((x) => x.url === url && x.status !== "changes")) return "This draft link was already submitted.";
+  d.drafts = [...(d.drafts ?? []), { id: newId(), item, url, ...(file ? { file } : {}), ...(note ? { note } : {}), at: now(), status: "pending" }];
   return null;
 }
 
@@ -216,6 +222,7 @@ export async function destroyDeal(id: string): Promise<void> {
   if (!ID.test(id)) return;
   await remove(dealKey(id));
   await remove(stampedKey(id));
+  await removePrefix(draftPrefix(id));
   cache.delete(dealKey(id));
   fresh.delete(id);
   gone.add(id);

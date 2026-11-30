@@ -485,3 +485,12 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .campaign-edit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; max-width: 520px; }
 .campaign-edit input { flex: 1 1 220px; min-height: 32px; }
 .bulk-input { width: 240px; min-height: 30px; padding: 4px 8px; font-weight: 400; }
+
+/* Uploaded draft videos */
+.vplayer { display: grid; gap: 4px; }
+.vplayer video { width: 100%; max-width: 360px; max-height: 60vh; border-radius: 8px; background: #000; }
+.vpick { display: flex; align-items: center; gap: 10px; border: 1px solid #cfcdc3; border-radius: var(--radius); padding: 10px 12px; background: #fff; cursor: pointer; font-size: 14px; overflow-wrap: anywhere; }
+.vpick input { width: auto; min-height: 0; padding: 0; border: 0; max-width: 150px; }
+.vprogress { position: relative; height: 26px; border-radius: 999px; background: #ece9df; overflow: hidden; }
+.vprogress span { position: absolute; inset: 0 auto 0 0; background: var(--yellow); }
+.vprogress em { position: relative; display: block; text-align: center; font-size: 12px; font-style: normal; font-weight: 700; line-height: 26px; }

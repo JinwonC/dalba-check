@@ -382,3 +382,6 @@ export function canonicalDocument(f: Fields, clauses: Clause[]): string {
     clauses: clauses.map((c) => ({ title: c.title, body: fill(c.body, f) })),
   });
 }
+
+/** Largest draft video a creator can upload straight to the site. */
+export const MAX_DRAFT_BYTES = 500 * 1024 * 1024;

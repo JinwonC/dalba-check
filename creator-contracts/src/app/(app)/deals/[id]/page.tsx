@@ -318,6 +318,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               <VideoFlow
                 groups={videoGroups(deal)}
                 role="manager"
+                files={{ playBase: `/api/deals/${id}/draft` }}
                 actions={{
                   review: reviewDraftAction.bind(null, id),
                   addVideo: addVideoLink.bind(null, id),
