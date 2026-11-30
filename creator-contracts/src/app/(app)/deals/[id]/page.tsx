@@ -230,7 +230,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               <p>
                 {isLive(f)
                   ? t("When the creator has hosted the agreed {n} hours of livestreams, confirm it here.", { n: f.hours || 0 })
-                  : `${t("Video links submitted: {a} of {b}.", { a: vp.done, b: vp.total })} ${t("When all {n} videos are posted and the creator has met the agreement, confirm it here.", { n: f.deliverableCount })}`}
+                  : `${t("Video links submitted: {a} of {b}.", { a: vp.done, b: vp.total })} ${t("Drafts: {a} to review, {b} awaiting a new version, {c} approved and not posted, {d} not sent yet.", { a: vp.pending, b: vp.fix, c: vp.ready, d: Math.max(0, vp.total - vp.done - vp.pending - vp.fix - vp.ready) })} ${t("When all {n} videos are posted and the creator has met the agreement, confirm it here.", { n: f.deliverableCount })}`}
               </p>
               <div className="row">
                 <ConfirmButton action={markContentDone.bind(null, id)} className="btn btn-primary">

@@ -4,6 +4,12 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  "Drafts: {a} to review, {b} awaiting a new version, {c} approved and not posted, {d} not sent yet.": "드래프트: 검토 대기 {a}, 수정본 대기 {b}, 승인·게시 대기 {c}, 미제출 {d}.",
+  "Posted {a}/{b}": "게시 {a}/{b}",
+  "To review {n}": "검토 대기 {n}",
+  "Awaiting new version {n}": "수정본 대기 {n}",
+  "Approved, not posted {n}": "승인·게시 대기 {n}",
+  "No draft yet {n}": "드래프트 미제출 {n}",
   "One home link per creator: every campaign, signing, drafts and posted links are all behind that one link.": "크리에이터당 홈 링크 하나: 모든 캠페인의 서명, 드래프트, 게시 링크 제출이 그 링크 하나에 모입니다.",
   "Campaigns: pick one when writing the agreement, or tick several agreements on the list and use “Set campaign”. The list can be filtered by campaign.": "캠페인: 계약서 작성 때 고르거나, 목록에서 여러 건을 체크하고 「캠페인 지정」을 누릅니다. 목록은 캠페인별로 모아 볼 수 있습니다.",
   "Several at once: tick agreements on the list to send one stamp request or one transfer request for all of them.": "여러 건 한 번에: 목록에서 계약을 체크하면 날인 요청이나 송금 요청을 한 건으로 묶어 올릴 수 있습니다.",

@@ -295,11 +295,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       {plain ? <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span> : <Stepper done={stepsDone(d)} t={t} />}
                       {!plain && <div className="small stage-label">{t(STAGE_LABEL[stage])}</div>}
                       {d.signed_at && !d.cancelled_at && d.vp.total > 0 && (
-                        <div className="small muted nowrap">
-                          {t("Videos {a}/{b}", { a: d.vp.done, b: d.vp.total })}
-                          {d.vp.total - d.vp.done > 0 ? ` · ${t("{n} left", { n: d.vp.total - d.vp.done })}` : ""}
-                          {d.vp.pending > 0 && <span className="need" style={{ marginLeft: 6 }}>{t("{n} draft(s) to review", { n: d.vp.pending })}</span>}
-                        </div>
+                        <>
+                          <div className="small muted nowrap">{t("Posted {a}/{b}", { a: d.vp.done, b: d.vp.total })}</div>
+                          {/* Where the videos that are not posted yet stand in the draft review. */}
+                          {!d.content_done_at && (
+                            <div className="dstat">
+                              {d.vp.pending > 0 && <span className="dchip mine">{t("To review {n}", { n: d.vp.pending })}</span>}
+                              {d.vp.fix > 0 && <span className="dchip">{t("Awaiting new version {n}", { n: d.vp.fix })}</span>}
+                              {d.vp.ready > 0 && <span className="dchip ok">{t("Approved, not posted {n}", { n: d.vp.ready })}</span>}
+                              {d.vp.total - d.vp.done - d.vp.pending - d.vp.fix - d.vp.ready > 0 && (
+                                <span className="dchip none">{t("No draft yet {n}", { n: d.vp.total - d.vp.done - d.vp.pending - d.vp.fix - d.vp.ready })}</span>
+                              )}
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td>
