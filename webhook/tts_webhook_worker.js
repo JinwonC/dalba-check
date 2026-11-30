@@ -97,19 +97,42 @@ async function forward(env, evt, verified) {
   console.log(JSON.stringify({ type: evt.type, verified,
     order_id: (evt.data || {}).order_id || null, id: evt.tts_notification_id || null }));
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (skip.includes(String(evt.type))) return;
-  if (await seen(evt.tts_notification_id)) return;
-  if (!env.SLACK_WEBHOOK_URL) return;
-  await fetch(env.SLACK_WEBHOOK_URL, {
+  if (skip.includes(String(evt.type))) return "skipped_type";
+  if (await seen(evt.tts_notification_id)) return "duplicate";
+  if (!env.SLACK_WEBHOOK_URL) {
+    console.log("slack: SLACK_WEBHOOK_URL 없음");
+    return "no_slack_url";
+  }
+  const r = await fetch(String(env.SLACK_WEBHOOK_URL).trim(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text: buildSlackText(evt, verified) }),
   });
+  const t = (await r.text()).slice(0, 100);
+  console.log(`slack: HTTP ${r.status} ${t}`);
+  return `HTTP ${r.status} ${t}`;
+}
+
+// 점검용: 설정이 들어있는지 '있다/없다'만 공개 (값은 절대 노출하지 않음)
+function health(env) {
+  const slack = String(env.SLACK_WEBHOOK_URL || "").trim();
+  return {
+    ok: true,
+    app_key: !!env.TTS_APP_KEY,
+    app_secret: !!env.TTS_APP_SECRET,
+    slack_url: !!slack,
+    slack_url_format_ok: slack.startsWith("https://hooks.slack.com/"),
+    verify_mode: env.VERIFY_MODE || "enforce",
+  };
 }
 
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
+      if (new URL(request.url).pathname === "/health") {
+        return new Response(JSON.stringify(health(env)), {
+          headers: { "content-type": "application/json" } });
+      }
       return new Response("ok", { status: 200 }); // 상태 확인용
     }
     const raw = await request.text();
@@ -123,6 +146,13 @@ export default {
       evt = JSON.parse(raw);
     } catch {
       return new Response("bad json", { status: 400 });
+    }
+    // 점검용: 서명이 맞는 요청 + x-debug 헤더면 슬랙 결과를 응답에 포함 (서명 없이는 불가)
+    if (verified && request.headers.get("x-debug") === "1") {
+      let slack;
+      try { slack = await forward(env, evt, verified); } catch (e) { slack = "error: " + e.message; }
+      return new Response(JSON.stringify({ code: 0, verified, slack }), {
+        headers: { "content-type": "application/json" } });
     }
     // 응답은 바로 하고, 슬랙 전달은 뒤에서 처리
     ctx.waitUntil(forward(env, evt, verified).catch(() => {}));
