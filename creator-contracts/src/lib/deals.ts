@@ -125,6 +125,8 @@ export type Deal = Stamps & {
   secret: string; // second half of the creator link
   manager: string;
   manager_email?: string;
+  /** Campaign this deal belongs to, e.g. a product launch. Free text; can be set or changed at any stage. */
+  campaign?: string;
   /** What was sent to the internal work-request sheet for the transfer. */
   request?: { kind: string; purpose: string; folder: string; text: string; sheet_at?: string };
   /** Drive folder holding the creator-signed PDF; finance adds the stamped copy to the same folder. */
@@ -149,6 +151,7 @@ export type Summary = Stamps & {
   secret: string;
   manager: string;
   manager_email?: string;
+  campaign?: string;
   fields: Fields;
   custom: number;
   vp: VideoProgress;
@@ -235,13 +238,17 @@ export async function getDealByToken(token: string): Promise<Deal | null> {
   return crypto.timingSafeEqual(a, b) ? deal : null;
 }
 
-export async function createDeal(manager: string, email: string, fields: Fields, clauses: Clause[], send: boolean): Promise<Deal> {
+/** Trimmed campaign name, or "" for none. */
+export const cleanCampaign = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+
+export async function createDeal(manager: string, email: string, fields: Fields, clauses: Clause[], send: boolean, campaign = ""): Promise<Deal> {
   const t = now();
   const deal: Deal = {
     id: crypto.randomBytes(12).toString("base64url"),
     secret: crypto.randomBytes(18).toString("base64url"),
     manager,
     manager_email: email,
+    ...(campaign ? { campaign } : {}),
     fields,
     clauses,
     billing_enc: null,
@@ -383,4 +390,11 @@ export function waitingSince(d: Stamps): string {
 
 export function daysSince(iso: string): number {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+}
+
+/** Campaign names in use, most used first. */
+export function campaignNames(list: { campaign?: string }[]): string[] {
+  const n = new Map<string, number>();
+  for (const d of list) if (d.campaign) n.set(d.campaign, (n.get(d.campaign) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }

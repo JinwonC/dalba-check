@@ -7,9 +7,10 @@ import { useT } from "@/components/Lang";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import { COUNTRIES, EMPTY_BILLING, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
 
-type Props = { dealId: string | null; initialFields: Fields; initialClauses: Clause[]; live: boolean };
+type Props = { dealId: string | null; initialFields: Fields; initialClauses: Clause[]; live: boolean; initialCampaign?: string; campaigns?: string[] };
 
-export default function DealForm({ dealId, initialFields, initialClauses, live }: Props) {
+export default function DealForm({ dealId, initialFields, initialClauses, live, initialCampaign = "", campaigns = [] }: Props) {
+  const [campaign, setCampaign] = useState(initialCampaign);
   const [f, setFields] = useState<Fields>({ ...initialFields, items: itemsOf(initialFields) });
   // Keep the joined product name and total in sync so the preview is always right.
   const setF = (fn: (p: Fields) => Fields) =>
@@ -79,7 +80,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
   const submit = (send: boolean) => {
     setError(null);
     start(async () => {
-      const res = await saveDeal(dealId, f, clauses, send);
+      const res = await saveDeal(dealId, f, clauses, send, campaign);
       if (res?.error) setError(res.error);
     });
   };
@@ -133,6 +134,16 @@ export default function DealForm({ dealId, initialFields, initialClauses, live }
           <section className="card">
             <h2>{t("Creator")}</h2>
             <div className="grid">
+              <label className="field span-2">
+                <span>{t("Campaign (optional)")}</span>
+                <input value={campaign} onChange={(e) => setCampaign(e.target.value)} list="campaign-names" placeholder={t("e.g. Vorpirin Multi Balm launch")} maxLength={60} autoComplete="off" />
+                <datalist id="campaign-names">
+                  {campaigns.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+                <small>{t("Groups agreements on the list. Pick an existing campaign or type a new name. You can change it later.")}</small>
+              </label>
               <label className="field">
                 <span>{t("TikTok handle *")}</span>
                 <input {...text("handle")} placeholder="rache__empire" autoComplete="off" />

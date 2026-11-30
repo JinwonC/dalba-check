@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
-import { destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
+import { cleanCampaign, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
@@ -136,12 +136,13 @@ function missingForSend(f: Fields, clauses: Clause[]): string[] {
 export type SaveResult = { error: string } | undefined;
 
 /** Create or update a deal. With `send`, the creator link goes live. */
-export async function saveDeal(id: string | null, rawFields: Partial<Fields>, rawClauses: Clause[], send: boolean): Promise<SaveResult> {
+export async function saveDeal(id: string | null, rawFields: Partial<Fields>, rawClauses: Clause[], send: boolean, rawCampaign = ""): Promise<SaveResult> {
   const user = await requireUser();
   const fields = cleanFields(rawFields);
   // An invoice-only deal carries no agreement text.
   const clauses = fields.invoiceOnly ? [] : cleanClauses(rawClauses);
   const { t } = await getT();
+  const campaign = cleanCampaign(rawCampaign);
   if (!fields.handle) return { error: t("Enter the creator's TikTok handle.") };
   if (send) {
     const miss = missingForSend(fields, clauses);
@@ -150,7 +151,7 @@ export async function saveDeal(id: string | null, rawFields: Partial<Fields>, ra
 
   let dealId = id;
   if (!dealId) {
-    dealId = (await createDeal(user.name, user.email, fields, clauses, send)).id;
+    dealId = (await createDeal(user.name, user.email, fields, clauses, send, campaign)).id;
   } else {
     const res = await updateDeal(dealId, user.name, (d) => {
       if (d.signed_at) return { error: "This agreement is already signed and can no longer be edited." };
@@ -158,6 +159,7 @@ export async function saveDeal(id: string | null, rawFields: Partial<Fields>, ra
       const wasSent = !!d.sent_at;
       d.fields = fields;
       d.clauses = clauses;
+      d.campaign = campaign || undefined;
       // Editing a live agreement resets "opened" so the creator re-reviews the new version.
       d.change_request = null;
       d.change_requested_at = null;
@@ -456,6 +458,24 @@ export async function removeVideoLink(id: string, videoId: string): Promise<Vide
   revalidatePath("/");
   revalidatePath(`/deals/${id}`);
   return { ok: true };
+}
+
+/** Put one or several deals in a campaign (or take them out with an empty name). Allowed at any stage. */
+export async function setCampaign(ids: string[], rawName: string): Promise<{ ok: true; count: number }> {
+  const user = await requireUser();
+  const name = cleanCampaign(rawName);
+  let count = 0;
+  for (const id of [...new Set((ids || []).map(String))].slice(0, 200)) {
+    const res = await updateDeal(id, user.name, (d) => {
+      if ((d.campaign ?? "") === name) return null;
+      d.campaign = name || undefined;
+      return { event: "campaign_set", detail: name || "-" };
+    });
+    if (!("error" in res)) count++;
+    revalidatePath(`/deals/${id}`);
+  }
+  revalidatePath("/");
+  return { ok: true, count };
 }
 
 /** Permanently delete a deal at any stage. The manager must type the creator's handle to confirm. */

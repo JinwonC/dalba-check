@@ -4,7 +4,7 @@ import CopyLink from "@/components/CopyLink";
 import Stepper from "@/components/Stepper";
 import { DeleteSelected, SelectAll } from "@/components/BulkDelete";
 import { deleteDeals } from "./deals/actions";
-import { STAGE_LABEL, daysSince, isDone, linkToken, listDeals, nextAction, stageOf, stepsDone, transferOverdue, waitingSince, type Stage, type Summary } from "@/lib/deals";
+import { STAGE_LABEL, campaignNames, daysSince, isDone, linkToken, listDeals, nextAction, stageOf, stepsDone, transferOverdue, waitingSince, type Stage, type Summary } from "@/lib/deals";
 import { isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
@@ -23,7 +23,10 @@ const BUCKETS: { key: string; n: number; label: string; hint: string; stages: St
 
 const OWNER_LABEL = { you: "You", creator: "Creator", finance: "Finance", none: "" } as const;
 
-type Search = { scope?: string; bucket?: string; q?: string; country?: string; todo?: string };
+type Search = { scope?: string; bucket?: string; q?: string; country?: string; todo?: string; campaign?: string };
+
+// "?campaign=-" lists the deals that are in no campaign.
+const NONE = "-";
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
@@ -35,7 +38,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   // "My deals" follows the email when the deal has one, so a renamed account keeps its deals.
   const isMine = (d: Summary) => (d.manager_email ? d.manager_email === user.email : d.manager === user.name);
-  const scoped = all.filter((d) => scope === "all" || isMine(d));
+  const inScope = all.filter((d) => scope === "all" || isMine(d));
+  const campaigns = campaignNames(inScope);
+  const camp = sp.campaign || "";
+  const inCampaign = (d: Summary) => !camp || (camp === NONE ? !d.campaign : d.campaign === camp);
+  // Everything below (counts, pipeline, rows) follows the chosen campaign.
+  const scoped = inScope.filter(inCampaign);
   const active = scoped.filter((d) => !isDone(d));
   const mine = (d: Summary) => nextAction(d, d.vp).owner === "you";
   const perCreator = new Map<string, number>();
@@ -54,14 +62,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       } else if (isDone(d)) return false; // default view: everything still in progress
       if (todoOnly && !mine(d)) return false;
       if (sp.country && d.fields.country !== sp.country) return false;
-      if (term && !`${d.fields.handle} ${d.fields.talentName} ${d.fields.product} ${d.manager}`.toLowerCase().includes(term)) return false;
+      if (term && !`${d.fields.handle} ${d.fields.talentName} ${d.fields.product} ${d.manager} ${d.campaign ?? ""}`.toLowerCase().includes(term)) return false;
       return true;
     })
     // Things you must do first, then whatever has been waiting longest.
     .sort((a, b) => Number(mine(b)) - Number(mine(a)) || waitingSince(a).localeCompare(waitingSince(b)));
 
   const href = (patch: Partial<Search>) => {
-    const next = { scope, bucket: sp.bucket, q: sp.q, country: sp.country, todo: sp.todo, ...patch };
+    const next = { scope, bucket: sp.bucket, q: sp.q, country: sp.country, todo: sp.todo, campaign: sp.campaign, ...patch };
     const qs = Object.entries(next)
       .filter(([k, v]) => v && !(k === "scope" && v === "mine"))
       .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
@@ -79,7 +87,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <p className="kicker">{t("d'Alba · creator partnerships")}</p>
             <h1>{t("Agreements")}</h1>
           </div>
-          <Link href="/deals/new" className="btn btn-primary">
+          <Link href={camp && camp !== NONE ? `/deals/new?campaign=${encodeURIComponent(camp)}` : "/deals/new"} className="btn btn-primary">
             {t("+ New agreement")}
           </Link>
         </div>
@@ -117,6 +125,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {scope === "all" && <input type="hidden" name="scope" value="all" />}
           {sp.bucket && <input type="hidden" name="bucket" value={sp.bucket} />}
           {todoOnly && <input type="hidden" name="todo" value="1" />}
+          {camp && <input type="hidden" name="campaign" value={camp} />}
           <input name="q" defaultValue={sp.q || ""} placeholder={t("Search creator, product, manager")} aria-label="Search" />
           <select name="country" defaultValue={sp.country || ""} aria-label="Country">
             <option value="">{t("All countries")}</option>
@@ -127,6 +136,34 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <button className="btn btn-sm">{t("Filter")}</button>
         </form>
       </div>
+
+      {(campaigns.length > 0 || camp) && (
+        <nav className="campbar" aria-label={t("Campaign")}>
+          <span className="campbar-label">{t("Campaign")}</span>
+          <Link href={href({ campaign: undefined })} className={!camp ? "camp active" : "camp"}>
+            {t("All")} <span className="camp-n">{inScope.length}</span>
+          </Link>
+          {campaigns.map((c) => (
+            <Link key={c} href={href({ campaign: c })} className={camp === c ? "camp active" : "camp"}>
+              {c} <span className="camp-n">{inScope.filter((d) => d.campaign === c).length}</span>
+            </Link>
+          ))}
+          <Link href={href({ campaign: NONE })} className={camp === NONE ? "camp active" : "camp"}>
+            {t("No campaign")} <span className="camp-n">{inScope.filter((d) => !d.campaign).length}</span>
+          </Link>
+        </nav>
+      )}
+      {camp && camp !== NONE && (
+        <p className="camp-summary">
+          <strong>{camp}</strong> · {t("{n} agreements", { n: scoped.length })} · {t("{n} creators", { n: new Set(scoped.map((d) => d.fields.handle.toLowerCase())).size })} · {t("Total fee")}{" "}
+          {(["USD", "GBP", "EUR"] as const)
+            .map((cur) => [cur, scoped.filter((d) => !d.cancelled_at && d.fields.currency === cur).reduce((n, d) => n + (d.fields.fee || 0), 0)] as const)
+            .filter(([, sum]) => sum > 0)
+            .map(([cur, sum]) => money(sum, cur))
+            .join(" + ") || "—"}{" "}
+          · {t("Videos {a}/{b}", { a: scoped.reduce((n, d) => n + d.vp.done, 0), b: scoped.reduce((n, d) => n + d.vp.total, 0) })}
+        </p>
+      )}
 
       <Link href={href({ todo: todoOnly ? undefined : "1" })} className={`todo-banner${todoOnly ? " active" : ""}${todoCount ? "" : " clear"}`}>
         <span className="todo-n">{todoCount}</span>
@@ -176,7 +213,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       ) : (
         <form action={deleteDeals}>
           <input type="hidden" name="back" value={href({})} />
-          <DeleteSelected />
+          <DeleteSelected campaigns={campaigns} />
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -210,6 +247,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       <Link href={`/deals/${d.id}`} className="strong">
                         @{d.fields.handle}
                       </Link>
+                      {d.campaign && !camp && (
+                        <div>
+                          <Link href={href({ campaign: d.campaign })} className="camp-tag">
+                            {d.campaign}
+                          </Link>
+                        </div>
+                      )}
                       <div className="muted small">
                         {money(d.fields.fee, d.fields.currency)}
                         {d.fields.commissionPct > 0 && ` + ${d.fields.commissionPct}%`} · {d.fields.country}

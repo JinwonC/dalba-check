@@ -471,3 +471,17 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .vdirect { margin-bottom: 8px; }
 .vdirect summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .spark { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+
+/* Campaigns */
+.campbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 14px 0 6px; }
+.campbar-label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.camp { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; text-decoration: none; background: var(--surface); }
+.camp:hover { border-color: var(--ink); }
+.camp.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.camp-n { font-weight: 400; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.camp-summary { margin: 4px 2px 12px; font-size: 14px; }
+.camp-tag { display: inline-block; background: var(--yellow-wash); border: 1px solid #e6d28a; border-radius: 6px; padding: 0 7px; font-size: 12px; font-weight: 600; text-decoration: none; }
+.campaign-line { display: inline-flex; gap: 8px; align-items: center; }
+.campaign-edit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; max-width: 520px; }
+.campaign-edit input { flex: 1 1 220px; min-height: 32px; }
+.bulk-input { width: 240px; min-height: 30px; padding: 4px 8px; font-weight: 400; }

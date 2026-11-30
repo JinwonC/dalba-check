@@ -4,6 +4,22 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  All: "전체",
+  Save: "저장",
+  // campaigns
+  Campaign: "캠페인",
+  "Campaign (optional)": "캠페인 (선택)",
+  "e.g. Vorpirin Multi Balm launch": "예: 보르피린 멀티밤 출시",
+  "Groups agreements on the list. Pick an existing campaign or type a new name. You can change it later.": "목록에서 계약을 묶어 봅니다. 기존 캠페인을 고르거나 새 이름을 입력하세요. 나중에 바꿀 수 있습니다.",
+  "No campaign": "캠페인 없음",
+  "Set campaign": "캠페인 지정",
+  change: "변경",
+  "Campaign name (empty for none)": "캠페인 이름 (비우면 해제)",
+  "Campaign for {n} agreement(s)": "{n}건의 캠페인",
+  "{n} agreements": "계약 {n}건",
+  "{n} creators": "크리에이터 {n}명",
+  "Total fee": "비용 합계",
+  "Campaign changed": "캠페인 변경",
   "Sends a draft link of each video on the same link they signed with.": "서명한 링크와 같은 페이지에서 영상마다 드래프트 링크를 보냅니다.",
   "Open the draft, then “Approve draft” or “Request changes” with feedback.": "드래프트를 확인하고 「드래프트 승인」 또는 피드백과 함께 「수정 요청」을 누릅니다.",
   "After approval, posts the video and sends its link and Spark code.": "승인되면 영상을 게시하고 링크와 스파크 코드를 보냅니다.",

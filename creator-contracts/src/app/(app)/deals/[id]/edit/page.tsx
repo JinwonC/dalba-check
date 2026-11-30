@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getT } from "@/lib/lang";
 import DealForm from "@/components/DealForm";
-import { getDeal } from "@/lib/deals";
+import { campaignNames, getDeal, listDeals } from "@/lib/deals";
 import { defaultFields } from "@/lib/template";
 
 export default async function EditDealPage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,7 +22,7 @@ export default async function EditDealPage({ params }: { params: Promise<{ id: s
         </div>
       )}
       {deal.sent_at && <p className="hint">{t("The link is already live. Saving updates what the creator sees at the same link.")}</p>}
-      <DealForm dealId={id} initialFields={{ ...defaultFields(), ...deal.fields }} initialClauses={deal.clauses} live={!!deal.sent_at} />
+      <DealForm dealId={id} initialFields={{ ...defaultFields(), ...deal.fields }} initialClauses={deal.clauses} live={!!deal.sent_at} initialCampaign={deal.campaign ?? ""} campaigns={campaignNames(await listDeals())} />
     </>
   );
 }

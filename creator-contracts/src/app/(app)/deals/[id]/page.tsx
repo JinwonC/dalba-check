@@ -6,7 +6,7 @@ import CopyLink from "@/components/CopyLink";
 import StampUpload from "@/components/StampUpload";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import Stepper from "@/components/Stepper";
-import { NO_VIDEOS, STAGE_LABEL, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
+import { NO_VIDEOS, STAGE_LABEL, campaignNames, listDeals, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
 import VideoFlow from "@/components/VideoFlow";
 import { EMPTY_BILLING, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate, fmtWhen, type Lang, type T } from "@/lib/i18n";
@@ -16,6 +16,7 @@ import { sheetConfigured } from "@/lib/sheets";
 import PaymentRequest from "@/components/PaymentRequest";
 import StampRequest from "@/components/StampRequest";
 import DriveSave from "@/components/DriveSave";
+import CampaignEdit from "@/components/CampaignEdit";
 import ClauseChanges from "@/components/ClauseChanges";
 import DeleteDeal from "@/components/DeleteDeal";
 import { addVideoLink, reviewDraftAction, cancelDeal, clearPaymentRequest, markContentDone, markPaid, markStamped, reassignToMe, removeVideoLink, undoContentDone, undoStamped } from "../actions";
@@ -44,6 +45,7 @@ const EVENT_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
   reassigned: "Manager changed",
   video_added: "Video link added",
+  campaign_set: "Campaign changed",
   draft_submitted: "Creator sent a draft",
   draft_withdrawn: "Creator took a draft back",
   draft_approved: "Draft approved",
@@ -119,6 +121,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               </>
             )}
           </p>
+          <CampaignEdit dealId={id} campaign={deal.campaign ?? ""} campaigns={campaignNames(await listDeals())} />
         </div>
         <div className="row">
           <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span>
@@ -378,7 +381,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               <span className="muted small">{when(e.at)}</span>
               <span>
                 {t(EVENT_LABEL[e.type] ?? e.type)}
-                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_")) && <span className="muted small"> · {e.detail}</span>}
+                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_") || e.type === "campaign_set") && <span className="muted small"> · {e.detail}</span>}
                 <span className="muted small"> · {e.actor}</span>
               </span>
             </li>
