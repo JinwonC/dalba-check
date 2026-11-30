@@ -611,3 +611,20 @@ div.field > label.field { margin: 0; }
 .dchip.mine { background: var(--yellow); color: var(--ink); }
 .dchip.ok { background: var(--ok-bg); color: var(--ok); }
 .dchip.none { background: transparent; border: 1px dashed #bdb6ac; color: var(--muted); }
+
+/* Review queue on the list: every draft waiting for this manager */
+.rq { background: #15151c; color: #e9e8f2; border-radius: 14px; margin: 14px 0 12px; overflow: hidden; }
+.rq > summary { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; list-style: none; }
+.rq > summary::-webkit-details-marker { display: none; }
+.rq-label { font-size: 13px; font-weight: 600; color: #a9a7c2; }
+.rq-pill { background: var(--yellow); color: #141414; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 12px; }
+.rq-pill::after { content: " ▾"; font-size: 10px; }
+.rq[open] .rq-pill::after { content: " ▴"; }
+.rq-hint { margin: 0; padding: 10px 16px; font-size: 12.5px; color: #a9a7c2; border-top: 1px solid #262633; }
+.rq-list { list-style: none; margin: 0; padding: 0; }
+.rq-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 16px; border-top: 1px solid #262633; }
+.rq-who { display: grid; gap: 2px; min-width: 0; }
+.rq-who strong { font-size: 14px; }
+.rq-meta { font-size: 12px; color: #8f8da8; overflow-wrap: anywhere; }
+.rq-btn { flex: none; background: var(--yellow); color: #141414; font-size: 13px; font-weight: 700; text-decoration: none; border-radius: 9px; padding: 7px 14px; }
+.rq-btn:hover { background: #ffd54a; }

@@ -322,7 +322,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
       )}
 
       {!cancelled && !isLive(f) && !inv && (
-        <section className="card">
+        <section className="card" id="videos">
           <h2>
             {t("Videos")} · {t("{a} to {b}", { a: medDate(f.startDate), b: medDate(f.endDate) })}
             {signed && (

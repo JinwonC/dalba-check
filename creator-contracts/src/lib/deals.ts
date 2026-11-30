@@ -236,6 +236,8 @@ export type Summary = Stamps & {
   manager_email?: string;
   campaign?: string;
   fields: Fields;
+  /** Drafts waiting for the manager's review, for the list's review queue. */
+  reviews: ReviewItem[];
   custom: number;
   vp: VideoProgress;
 };
@@ -247,12 +249,18 @@ export const stampedKey = (id: string) => `stamped/${id}.pdf`;
 export const now = () => new Date().toISOString();
 export const linkToken = (d: { id: string; secret: string }) => `${d.id}.${d.secret}`;
 
+export type ReviewItem = { draftId: string; product: string; n: number; version: number; at: string };
+
 export const NO_VIDEOS: VideoProgress = { done: 0, total: 0, pending: 0, ready: 0, fix: 0 };
 
 function summarize(d: Deal): Summary {
   const { clauses, billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos, drafts, ...rest } = d;
   void billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos, drafts;
-  return { ...rest, custom: d.fields.invoiceOnly ? 0 : customCount(clauses, d.fields.kind), vp: d.fields.invoiceOnly ? NO_VIDEOS : videoProgress(d) };
+  const open = d.fields.invoiceOnly || !d.signed_at || d.cancelled_at || d.content_done_at;
+  const reviews: ReviewItem[] = open
+    ? []
+    : videoGroups(d).flatMap((g) => g.threads.filter((t) => t.state === "pending").map((t) => ({ draftId: t.latest.id, product: g.product, n: t.n, version: t.versions.length, at: t.latest.at })));
+  return { ...rest, reviews, custom: d.fields.invoiceOnly ? 0 : customCount(clauses, d.fields.kind), vp: d.fields.invoiceOnly ? NO_VIDEOS : videoProgress(d) };
 }
 
 // Dashboard cache, per server instance: a deal is re-read only when the

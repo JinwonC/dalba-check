@@ -4,6 +4,12 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  "Needs your action": "내 조치 필요",
+  "Approved drafts can be posted right away. Requested changes go back to the creator with your notes.": "승인하면 크리에이터가 바로 게시할 수 있고, 수정 요청은 피드백과 함께 크리에이터에게 돌아갑니다.",
+  "first draft": "첫 드래프트",
+  "sent today": "오늘 제출",
+  "sent {n}d ago": "{n}일 전 제출",
+  "Review draft": "드래프트 검토",
   "Drafts: {a} to review, {b} awaiting a new version, {c} approved and not posted, {d} not sent yet.": "드래프트: 검토 대기 {a}, 수정본 대기 {b}, 승인·게시 대기 {c}, 미제출 {d}.",
   "Posted {a}/{b}": "게시 {a}/{b}",
   "To review {n}": "검토 대기 {n}",

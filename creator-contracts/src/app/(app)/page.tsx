@@ -79,6 +79,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   };
   const countries = [...new Set(scoped.map((d) => d.fields.country).filter(Boolean))].sort();
   const todoCount = active.filter(mine).length;
+  // Every draft waiting for review in this view, whoever the creator is; the longest-waiting first.
+  const queue = scoped
+    .flatMap((d) => (d.reviews ?? []).map((r) => ({ ...r, id: d.id, handle: d.fields.handle, campaign: d.campaign, manager: d.manager, days: daysSince(r.at) })))
+    .sort((a, b) => a.at.localeCompare(b.at));
 
   return (
     <>
@@ -164,6 +168,34 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             .join(" + ") || "—"}{" "}
           · {t("Videos {a}/{b}", { a: scoped.reduce((n, d) => n + d.vp.done, 0), b: scoped.reduce((n, d) => n + d.vp.total, 0) })} · <CampaignDelete name={camp} count={all.filter((d) => d.campaign === camp).length} />
         </p>
+      )}
+
+      {queue.length > 0 && (
+        <details className="rq" open>
+          <summary>
+            <span className="rq-label">{t("Needs your action")}</span>
+            <span className="rq-pill">{t("{n} draft(s) to review", { n: queue.length })}</span>
+          </summary>
+          <p className="rq-hint">{t("Approved drafts can be posted right away. Requested changes go back to the creator with your notes.")}</p>
+          <ul className="rq-list">
+            {queue.map((q) => (
+              <li key={q.draftId}>
+                <span className="rq-who">
+                  <strong>@{q.handle}</strong>
+                  <span className="rq-meta">
+                    {q.campaign ? `${q.campaign} · ` : ""}
+                    {q.product ? `${q.product} · ` : ""}
+                    {t("Video {n}", { n: q.n })} · {q.version > 1 ? t("Version {n}", { n: q.version }) : t("first draft")} · {q.days === 0 ? t("sent today") : t("sent {n}d ago", { n: q.days })}
+                    {scope === "all" && ` · ${q.manager}`}
+                  </span>
+                </span>
+                <Link href={`/deals/${q.id}#videos`} className="rq-btn">
+                  {t("Review draft")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <Link href={href({ todo: todoOnly ? undefined : "1" })} className={`todo-banner${todoOnly ? " active" : ""}${todoCount ? "" : " clear"}`}>
