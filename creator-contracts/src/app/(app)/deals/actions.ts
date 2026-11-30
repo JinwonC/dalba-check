@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
-import { cleanCampaign, draftPrefix, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
+import { cleanCampaign, draftPrefix, type DraftNote, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
@@ -417,14 +417,25 @@ type VideoResult = { error: string } | { ok: true };
 
 /** Record a posted-video link on the creator's behalf (for links sent outside the site). */
 /** Approve a creator's draft, or send it back with feedback. */
-export async function reviewDraftAction(id: string, draftId: string, approve: boolean, rawFeedback: string): Promise<VideoResult> {
+export async function reviewDraftAction(id: string, draftId: string, approve: boolean, rawFeedback: string, rawNotes: Omit<DraftNote, "id">[] = []): Promise<VideoResult> {
   const user = await requireUser();
   const { t } = await getT();
   const feedback = String(rawFeedback || "").trim().slice(0, 2000);
-  if (!approve && !feedback) return { error: t("Write what the creator should change.") };
+  const unit = (v: unknown) => (typeof v === "number" && v >= 0 && v <= 1 ? Math.round(v * 1000) / 1000 : undefined);
+  const notes = (Array.isArray(rawNotes) ? rawNotes : [])
+    .slice(0, 40)
+    .map((n) => {
+      const x = unit(n?.x);
+      const y = unit(n?.y);
+      return { t: Math.min(36000, Math.max(0, Math.round((Number(n?.t) || 0) * 10) / 10)), ...(x !== undefined && y !== undefined ? { x, y } : {}), text: String(n?.text || "").trim().slice(0, 500) };
+    })
+    .filter((n) => n.text)
+    .sort((a, b) => a.t - b.t);
+  if (!approve && !feedback && !notes.length) return { error: t("Write what the creator should change.") };
   const res = await updateDeal(id, user.name, (d) => {
-    const problem = reviewDraft(d, draftId, approve, feedback, user.name);
-    return problem ? { error: problem } : { event: approve ? "draft_approved" : "draft_changes", detail: approve ? undefined : feedback.slice(0, 200) };
+    const problem = reviewDraft(d, draftId, approve, feedback, user.name, notes);
+    const summary = [feedback.slice(0, 200), notes.length ? `${notes.length} timed note(s)` : ""].filter(Boolean).join(" · ");
+    return problem ? { error: problem } : { event: approve ? "draft_approved" : "draft_changes", detail: approve ? undefined : summary };
   });
   if ("error" in res) return { error: t(res.error) };
   revalidatePath("/");

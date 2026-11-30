@@ -494,3 +494,27 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .vprogress { position: relative; height: 26px; border-radius: 999px; background: #ece9df; overflow: hidden; }
 .vprogress span { position: absolute; inset: 0 auto 0 0; background: var(--yellow); }
 .vprogress em { position: relative; display: block; text-align: center; font-size: 12px; font-style: normal; font-weight: 700; line-height: 26px; }
+
+/* Feedback pinned to moments in a draft video */
+.av { display: grid; gap: 8px; justify-items: start; }
+.av-stage { position: relative; display: inline-block; line-height: 0; max-width: 100%; border-radius: 8px; overflow: hidden; background: #000; }
+.vplayer .av-stage video { display: block; width: auto; max-width: 100%; max-height: 62vh; border-radius: 0; }
+.av-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.av-layer.placing { pointer-events: auto; cursor: crosshair; background: rgba(20, 20, 20, 0.18); }
+.av-hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--yellow); color: var(--ink); font-size: 12px; font-weight: 700; line-height: 1.3; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.av-arrow { position: absolute; margin: -60px 0 0 -60px; pointer-events: none; }
+.av-caption { position: absolute; left: 8px; right: 8px; bottom: 44px; display: grid; gap: 4px; pointer-events: none; line-height: 1.35; }
+.av-caption p { margin: 0; background: rgba(20, 20, 20, 0.86); color: #fff; font-size: 13px; padding: 6px 9px; border-radius: 8px; overflow-wrap: anywhere; }
+.av-caption b { color: var(--yellow); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.av-line { position: relative; width: 100%; max-width: 360px; height: 8px; border-radius: 999px; background: #ece9df; margin: 4px 0 6px; }
+.av-now { position: absolute; inset: 0 auto 0 0; background: #bdb6ac; border-radius: 999px; }
+.av-dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border: 2px solid var(--ink); border-radius: 50%; background: var(--yellow); cursor: pointer; }
+.av-dot.on { background: var(--ink); }
+.av-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; width: 100%; }
+.av-notes li { display: flex; gap: 8px; align-items: center; }
+.av-note { flex: 1; display: flex; gap: 8px; align-items: baseline; text-align: left; font: inherit; font-size: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.av-note b { font-variant-numeric: tabular-nums; background: var(--yellow); border-radius: 4px; padding: 0 5px; }
+.av-notes li.on .av-note { border-color: var(--ink); background: var(--yellow-wash); }
+.av-add { display: grid; gap: 6px; width: 100%; border: 1px dashed var(--ink); border-radius: 8px; padding: 10px; background: var(--surface); }
+.vpick { flex-direction: column; align-items: flex-start; gap: 6px; }
+.vpick input { max-width: 100%; }

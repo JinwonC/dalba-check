@@ -39,9 +39,13 @@ export type Draft = {
   at: string;
   status: "pending" | "approved" | "changes";
   feedback?: string;
+  /** Feedback pinned to moments in an uploaded draft video. */
+  notes?: DraftNote[];
   reviewed_at?: string;
   reviewed_by?: string;
 };
+/** A comment at second `t` of the video; x and y (0 to 1) mark a spot on the picture. */
+export type DraftNote = { id: string; t: number; x?: number; y?: number; text: string };
 export type DraftFile = { key: string; name: string; size: number; type: string };
 /** Where a deal's uploaded draft videos are stored. */
 export const draftPrefix = (dealId: string) => `drafts/${dealId}/`;
@@ -90,12 +94,13 @@ export function addDraft(d: Deal, item: number, url: string, note: string, file?
   return null;
 }
 
-export function reviewDraft(d: Deal, draftId: string, approve: boolean, feedback: string, by: string): string | null {
+export function reviewDraft(d: Deal, draftId: string, approve: boolean, feedback: string, by: string, notes: Omit<DraftNote, "id">[] = []): string | null {
   const draft = (d.drafts ?? []).find((x) => x.id === draftId);
   if (!draft) return "Draft not found.";
   if ((d.videos ?? []).some((v) => v.draft === draftId)) return "This video is already posted.";
   draft.status = approve ? "approved" : "changes";
-  draft.feedback = approve ? undefined : feedback;
+  draft.feedback = approve || !feedback ? undefined : feedback;
+  draft.notes = approve || !notes.length ? undefined : notes.map((n) => ({ id: newId(), ...n }));
   draft.reviewed_at = now();
   draft.reviewed_by = by;
   return null;

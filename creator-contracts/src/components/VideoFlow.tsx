@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { upload } from "@vercel/blob/client";
-import type { Draft, DraftFile, Video, VideoGroup } from "@/lib/deals";
+import type { Draft, DraftFile, DraftNote, Video, VideoGroup } from "@/lib/deals";
+import AnnotatedVideo from "@/components/AnnotatedVideo";
 import { MAX_DRAFT_BYTES } from "@/lib/template";
 
 // Kept here, not imported from lib/deals, because that file is server-only.
@@ -17,7 +18,7 @@ export type VideoActions = {
   submitDraft?: (item: number, url: string, note: string, file?: DraftFile) => Promise<Result>;
   withdrawDraft?: (draftId: string) => Promise<Result>;
   publish?: (draftId: string, url: string, spark: string) => Promise<Result>;
-  review?: (draftId: string, approve: boolean, feedback: string) => Promise<Result>;
+  review?: (draftId: string, approve: boolean, feedback: string, notes?: Omit<DraftNote, "id">[]) => Promise<Result>;
   addVideo?: (item: number, url: string, spark: string) => Promise<Result>;
   removeVideo?: (videoId: string) => Promise<Result>;
 };
@@ -60,7 +61,10 @@ function DraftCard({ d, video, creator, a, files }: { d: Draft; video?: Video; c
   const [spark, setSpark] = useState("");
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  // Timed notes the manager is collecting before sending the draft back.
+  const [notes, setNotes] = useState<DraftNote[]>([]);
   const state = video ? "posted" : d.status;
+  const reviewing = !creator && !!a.review && (state === "pending" || state === "approved");
   const badge = { posted: ["pill pill-ok", t("Posted")], approved: ["pill pill-ok", t("Approved")], pending: ["pill pill-wait", t("In review")], changes: ["pill pill-warn", t("Changes requested")] }[state];
 
   return (
@@ -74,8 +78,13 @@ function DraftCard({ d, video, creator, a, files }: { d: Draft; video?: Video; c
       </div>
       {d.file ? (
         <div className="vplayer">
-          {/* The browser's own controls give play, pause and seeking. */}
-          <video controls playsInline preload="metadata" src={`${files.playBase}/${d.id}`} />
+          {/* The browser's own controls give play, pause and seeking; feedback is pinned to moments on top. */}
+          <AnnotatedVideo
+            src={`${files.playBase}/${d.id}`}
+            notes={reviewing ? notes : (d.notes ?? [])}
+            onAdd={reviewing ? (n) => setNotes((all) => [...all, { ...n, id: `new-${all.length}-${n.t}` }]) : undefined}
+            onRemove={reviewing ? (id) => setNotes((all) => all.filter((n) => n.id !== id)) : undefined}
+          />
           <span className="muted small">
             {d.file.name} · {mb(d.file.size)} ·{" "}
             <a href={`${files.playBase}/${d.id}`} download={d.file.name}>
@@ -135,16 +144,23 @@ function DraftCard({ d, video, creator, a, files }: { d: Draft; video?: Video; c
 
       {!creator && state === "pending" && a.review && (
         <div className="vform">
-          {rejecting ? (
+          {rejecting || notes.length > 0 ? (
             <>
-              <textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder={t("What should the creator change? They see this on their page.")} aria-label={t("Feedback")} />
+              <textarea rows={notes.length ? 2 : 3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder={notes.length ? t("Overall comment (optional). The creator sees this with the {n} timed note(s).", { n: notes.length }) : t("What should the creator change? They see this on their page.")} aria-label={t("Feedback")} />
               <div className="row">
-                <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => a.review!(d.id, false, feedback))}>
-                  {t("Send feedback")}
+                <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => a.review!(d.id, false, feedback, notes), () => setNotes([]))}>
+                  {notes.length ? t("Send back with {n} note(s)", { n: notes.length }) : t("Send feedback")}
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>
-                  {t("Cancel")}
-                </button>
+                {notes.length === 0 && (
+                  <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>
+                    {t("Cancel")}
+                  </button>
+                )}
+                {notes.length > 0 && (
+                  <button type="button" className="btn" disabled={pending} onClick={() => window.confirm(t("Approve and discard the notes you added?")) && run(() => a.review!(d.id, true, ""), () => setNotes([]))}>
+                    {t("Approve draft")}
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -173,7 +189,7 @@ function DraftCard({ d, video, creator, a, files }: { d: Draft; video?: Video; c
         <div className="vform">
           <textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder={t("What should the creator change? They see this on their page.")} aria-label={t("Feedback")} />
           <div className="row">
-            <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => a.review!(d.id, false, feedback), () => setRejecting(false))}>
+            <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => a.review!(d.id, false, feedback, notes), () => (setRejecting(false), setNotes([])))}>
               {t("Send feedback")}
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => setRejecting(false)}>
