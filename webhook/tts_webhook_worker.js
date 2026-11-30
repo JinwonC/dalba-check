@@ -1,45 +1,67 @@
 /**
  * TikTok Shop 웹훅 수신 서버 (Cloudflare Worker)
  *
- * TikTok이 보내는 이벤트(주문/반품/취소/승인만료 등)를 받아
+ * TikTok이 보내는 이벤트(취소/반품/승인만료 등)를 받아
  *   1) 진짜 TikTok이 보낸 것인지 서명 확인
  *   2) 즉시 200 응답 (늦으면 TikTok이 재전송)
- *   3) 슬랙으로 알림 전달
+ *   3) 주문 상세(상품·금액·사유)와 구매 경로(제휴 크리에이터 영상/라이브)를 조회해 슬랙으로 전달
  *
  * ⚠️ 비밀값은 이 파일에 넣지 않는다 (공개 저장소).
- *    Cloudflare 대시보드 > Worker > Settings > Variables and Secrets 에 등록:
- *      TTS_APP_KEY        (Text)    앱 키
- *      TTS_APP_SECRET     (Secret)  앱 시크릿
- *      SLACK_WEBHOOK_URL  (Secret)  슬랙 Incoming Webhook 주소
- *      VERIFY_MODE        (Text)    "log"   = 서명이 안 맞아도 전달하되 ⚠️ 표시 (첫 테스트용)
- *                                   "enforce" = 서명이 안 맞으면 거부 (테스트 확인 후 이걸로 변경)
- *      SKIP_TYPES         (Text, 선택) 슬랙으로 보내지 않을 타입. 예: "1,4"
+ *    Cloudflare 대시보드 > Worker > Settings > Variables and Secrets (Secret):
+ *      TTS_APP_SECRET     앱 시크릿
+ *      SLACK_WEBHOOK_URL  슬랙 Incoming Webhook 주소
+ *      TTS_REFRESH_TOKEN  샵 refresh token (없으면 주문 상세 없이 기본 알림만)
+ *    wrangler.jsonc vars: TTS_APP_KEY, TTS_SHOP_CIPHER, VERIFY_MODE, SKIP_TYPES, SKIP_STATUSES
  */
 
 const TYPE_NAMES = {
   1: "주문 상태 변경",
-  2: "반품·환불·취소 요청 (Reverse)",
+  2: "반품·환불·취소 (Reverse)",
   3: "수령인 주소 변경",
   4: "패키지 변경",
   5: "상품 심사 상태 변경",
   6: "⚠️ 셀러 앱 승인 해제",
   7: "⚠️ 샵 승인 만료 예정",
-  11: "취소 상태 변경",
-  12: "반품·환불 상태 변경",
+  11: "취소",
+  12: "반품·환불",
   13: "새 고객 CS 대화",
   14: "새 고객 CS 메시지",
 };
 
-// 슬랙 메시지에 보여줄 필드 (있는 것만)
+const STATUS_KO = {
+  CANCELLATION_REQUEST_PENDING: "취소 요청 (승인 대기)",
+  CANCELLATION_REQUEST_SUCCESS: "취소 승인됨",
+  CANCELLATION_REQUEST_CANCEL: "취소 요청 철회",
+  CANCELLATION_REQUEST_COMPLETE: "취소 완료",
+  RETURN_OR_REFUND_REQUEST_PENDING: "반품·환불 요청 (승인 대기)",
+  REFUND_OR_RETURN_REQUEST_REJECT: "반품·환불 거절",
+  AWAITING_BUYER_SHIP: "구매자 반송 대기",
+  BUYER_SHIPPED_ITEM: "구매자 반송함",
+  REJECT_RECEIVE_PACKAGE: "반송품 수령 거절",
+  RETURN_OR_REFUND_REQUEST_SUCCESS: "반품·환불 승인됨",
+  RETURN_OR_REFUND_REQUEST_CANCEL: "반품·환불 요청 철회",
+  RETURN_OR_REFUND_REQUEST_COMPLETE: "반품·환불 완료",
+};
+
+const CONTENT_KO = {
+  VIDEO: "크리에이터 영상",
+  LIVE: "크리에이터 라이브",
+  PRE_LIVE: "크리에이터 라이브 예고",
+  SHOP: "크리에이터 쇼케이스",
+  PROMOTION_PAGE: "프로모션 페이지",
+  LINKSHARE: "링크 공유",
+};
+
+// 상세 조회가 안 될 때 보여줄 기본 필드
 const SHOW_FIELDS = [
-  "order_id", "order_status", "reverse_order_id", "reverse_type", "reverse_order_status",
-  "reverse_event_type", "cancel_id", "cancellation_id", "cancel_status", "cancellation_status",
-  "return_id", "return_status", "return_type", "return_role", "package_id", "product_id",
-  "status", "conversation_id", "message", "expire_time", "update_time", "create_time",
+  "order_id", "reverse_order_id", "reverse_type", "reverse_order_status", "cancel_id",
+  "cancel_status", "return_id", "return_status", "return_type", "package_id", "product_id",
+  "status", "conversation_id", "message", "expire_time", "update_time",
 ];
 
+const enc = new TextEncoder();
+
 async function hmacHex(secret, text) {
-  const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(text));
@@ -53,7 +75,7 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
-// TikTok Shop 서명: HMAC-SHA256(key = app_secret, message = app_key + 원본 body) → hex, Authorization 헤더
+// 웹훅 서명: HMAC-SHA256(key = app_secret, message = app_key + 원본 body) → hex, Authorization 헤더
 async function verify(env, rawBody, header) {
   if (!env.TTS_APP_KEY || !env.TTS_APP_SECRET || !header) return false;
   const expected = await hmacHex(env.TTS_APP_SECRET, env.TTS_APP_KEY + rawBody);
@@ -67,11 +89,75 @@ function fmtTime(v) {
   return new Date(ms).toLocaleString("ko-KR", { timeZone: "America/Los_Angeles" }) + " (LA)";
 }
 
-function buildSlackText(evt, verified) {
+// ───────── TikTok Shop API (주문 상세 / 제휴 주문) ─────────
+const API = "https://open-api.tiktokglobalshop.com";
+let tokenCache = { token: null, exp: 0 }; // 같은 인스턴스가 살아있는 동안 재사용
+
+async function getAccessToken(env, force = false) {
+  if (!force && tokenCache.token && Date.now() < tokenCache.exp) return tokenCache.token;
+  const q = new URLSearchParams({
+    app_key: env.TTS_APP_KEY, app_secret: env.TTS_APP_SECRET,
+    refresh_token: String(env.TTS_REFRESH_TOKEN).trim(), grant_type: "refresh_token",
+  });
+  const d = await (await fetch("https://auth.tiktok-shops.com/api/v2/token/refresh?" + q)).json();
+  if (d.code !== 0) throw new Error("token refresh " + d.code);
+  tokenCache = { token: d.data.access_token, exp: Date.now() + 6 * 3600 * 1000 };
+  return tokenCache.token;
+}
+
+async function tts(env, method, path, query = {}, body = null) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const params = { app_key: env.TTS_APP_KEY, shop_cipher: env.TTS_SHOP_CIPHER,
+      timestamp: String(Math.floor(Date.now() / 1000)), ...query };
+    const raw = body ? JSON.stringify(body) : "";
+    let s = env.TTS_APP_SECRET + path;
+    for (const k of Object.keys(params).sort()) s += k + params[k];
+    s += raw + env.TTS_APP_SECRET;
+    params.sign = await hmacHex(env.TTS_APP_SECRET, s);
+    const r = await fetch(API + path + "?" + new URLSearchParams(params), {
+      method, body: body ? raw : undefined,
+      headers: { "content-type": "application/json",
+        "x-tts-access-token": await getAccessToken(env, attempt > 0) },
+    });
+    const d = await r.json();
+    if (d.code === 105002 && attempt === 0) continue; // 토큰 만료 → 갱신 후 1회 재시도
+    return d;
+  }
+}
+
+async function orderDetail(env, orderId) {
+  const d = await tts(env, "GET", "/order/202309/orders", { ids: orderId });
+  return d.code === 0 ? (d.data.orders || [])[0] || null : null;
+}
+
+// 구매 경로: 제휴(크리에이터) 주문이면 영상/라이브와 크리에이터, 아니면 '제휴 아님'
+async function purchasePath(env, order) {
+  const ct = Number(order.create_time || 0);
+  if (!ct) return null;
+  const d = await tts(env, "POST", "/affiliate_seller/202410/orders/search", { page_size: "100" },
+    { create_time_ge: ct - 120, create_time_lt: ct + 120 });
+  if (d.code === 105005) return "확인 불가 (제휴 주문 API 권한 필요)";
+  if (d.code !== 0) return null;
+  const hit = (d.data.orders || []).find((o) => String(o.id || o.order_id) === String(order.id));
+  if (!hit) return "제휴 아님 (공식 계정 라이브·영상, 샵 탭, 검색, 광고 등)";
+  const s = (hit.skus || [hit])[0] || {};
+  const kind = CONTENT_KO[s.content_type] || s.content_type || "제휴";
+  const who = s.creator_username ? ` @${s.creator_username}` : "";
+  const link = s.content_type === "VIDEO" && s.creator_username && s.content_id
+    ? ` <https://www.tiktok.com/@${s.creator_username}/video/${s.content_id}|영상 보기>` : "";
+  return `${kind}${who}${link}`;
+}
+
+// ───────── 슬랙 메시지 ─────────
+function statusOf(d) {
+  const st = d.cancel_status || d.cancellation_status || d.return_status || d.reverse_order_status;
+  return STATUS_KO[st] || st || "";
+}
+
+function buildBasic(evt, verified) {
   const type = Number(evt.type);
-  const name = TYPE_NAMES[type] || `type ${type}`;
   const d = evt.data || {};
-  const lines = [`*[TikTok Shop US] ${name}*`];
+  const lines = [`*[TikTok Shop US] ${TYPE_NAMES[type] || "type " + type}* ${statusOf(d)}`];
   for (const f of SHOW_FIELDS) {
     if (d[f] === undefined || d[f] === null || d[f] === "") continue;
     const val = /time$/.test(f) ? fmtTime(d[f]) : String(d[f]);
@@ -80,6 +166,49 @@ function buildSlackText(evt, verified) {
   if (evt.timestamp) lines.push(`• 발생: ${fmtTime(evt.timestamp)}`);
   if (!verified) lines.push("⚠️ 서명 불일치 — 테스트 모드라 전달됨 (VERIFY_MODE=log)");
   return lines.join("\n");
+}
+
+function buildRich(evt, verified, order, path) {
+  const type = Number(evt.type);
+  const d = evt.data || {};
+  const cur = (order.payment || {}).currency || "USD";
+  const lines = [`*[TikTok Shop US] ${TYPE_NAMES[type] || "type " + type} — ${statusOf(d)}*`];
+  const items = {};
+  for (const li of order.line_items || []) { // 같은 SKU는 수량으로 묶음
+    const k = li.sku_id || li.product_name;
+    items[k] = items[k] || { li, qty: 0 };
+    items[k].qty += 1;
+  }
+  for (const { li, qty } of Object.values(items)) {
+    const name = String(li.product_name || "").replace(/^(\[[^\]]*\]\s*)+/, "");
+    const short = name.length > 80 ? name.slice(0, 80) + "…" : name;
+    const sku = li.sku_name && li.sku_name !== "Default" ? ` (${li.sku_name})` : "";
+    lines.push(`• 상품: ${short}${sku} ×${qty} — ${cur} ${li.sale_price}`);
+  }
+  lines.push(`• 주문금액: ${cur} ${(order.payment || {}).total_amount ?? "-"} · 주문 ${fmtTime(order.create_time)}`);
+  if (order.cancel_reason) {
+    const who = order.cancellation_initiator ? ` (${order.cancellation_initiator})` : "";
+    lines.push(`• 취소 사유: ${order.cancel_reason}${who}`);
+  }
+  if (path) lines.push(`• 구매 경로: ${path}`);
+  lines.push(`• 주문번호: \`${order.id}\``);
+  if (!verified) lines.push("⚠️ 서명 불일치 — 테스트 모드라 전달됨 (VERIFY_MODE=log)");
+  return lines.join("\n");
+}
+
+async function buildText(env, evt, verified) {
+  const orderId = (evt.data || {}).order_id;
+  if (!orderId || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return buildBasic(evt, verified);
+  try {
+    const order = await orderDetail(env, orderId);
+    if (!order) return buildBasic(evt, verified);
+    let path = null;
+    try { path = await purchasePath(env, order); } catch (e) { console.log("path err", e.message); }
+    return buildRich(evt, verified, order, path);
+  } catch (e) {
+    console.log("detail err", e.message);
+    return buildBasic(evt, verified);
+  }
 }
 
 async function seen(id) {
@@ -98,15 +227,21 @@ async function forward(env, evt, verified) {
     order_id: (evt.data || {}).order_id || null, id: evt.tts_notification_id || null }));
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (skip.includes(String(evt.type))) return "skipped_type";
+  // 같은 건의 후속 단계 알림 줄이기 (예: 취소 '완료'는 '승인' 알림과 중복)
+  const skipSt = String(env.SKIP_STATUSES || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const d = evt.data || {};
+  const st = d.cancel_status || d.cancellation_status || d.return_status;
+  if (st && skipSt.includes(st)) return "skipped_status";
   if (await seen(evt.tts_notification_id)) return "duplicate";
   if (!env.SLACK_WEBHOOK_URL) {
     console.log("slack: SLACK_WEBHOOK_URL 없음");
     return "no_slack_url";
   }
+  const text = await buildText(env, evt, verified);
   const r = await fetch(String(env.SLACK_WEBHOOK_URL).trim(), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: buildSlackText(evt, verified) }),
+    body: JSON.stringify({ text }),
   });
   const t = (await r.text()).slice(0, 100);
   console.log(`slack: HTTP ${r.status} ${t}`);
@@ -120,9 +255,12 @@ function health(env) {
     ok: true,
     app_key: !!env.TTS_APP_KEY,
     app_secret: !!env.TTS_APP_SECRET,
+    refresh_token: !!env.TTS_REFRESH_TOKEN,
+    shop_cipher: !!env.TTS_SHOP_CIPHER,
     slack_url: !!slack,
     slack_url_format_ok: slack.startsWith("https://hooks.slack.com/"),
     verify_mode: env.VERIFY_MODE || "enforce",
+    skip_types: env.SKIP_TYPES || "",
   };
 }
 
@@ -154,8 +292,8 @@ export default {
       return new Response(JSON.stringify({ code: 0, verified, slack }), {
         headers: { "content-type": "application/json" } });
     }
-    // 응답은 바로 하고, 슬랙 전달은 뒤에서 처리
-    ctx.waitUntil(forward(env, evt, verified).catch(() => {}));
+    // 응답은 바로 하고, 조회·슬랙 전달은 뒤에서 처리
+    ctx.waitUntil(forward(env, evt, verified).catch((e) => console.log("forward err", e.message)));
     return new Response(JSON.stringify({ code: 0, message: "success" }), {
       status: 200, headers: { "content-type": "application/json" },
     });
