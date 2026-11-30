@@ -4,8 +4,12 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { saveDeal } from "@/app/(app)/deals/actions";
 import { useT } from "@/components/Lang";
+import CampaignPick from "@/components/CampaignPick";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import { COUNTRIES, EMPTY_BILLING, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
+
+// Picking a country sets the usual currency; it can still be changed by hand.
+const CURRENCY_OF: Record<string, Fields["currency"]> = { US: "USD", UK: "GBP", DE: "EUR", ES: "EUR", FR: "EUR" };
 
 type Props = { dealId: string | null; initialFields: Fields; initialClauses: Clause[]; live: boolean; initialCampaign?: string; campaigns?: string[] };
 
@@ -134,16 +138,11 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
           <section className="card">
             <h2>{t("Creator")}</h2>
             <div className="grid">
-              <label className="field span-2">
+              <div className="field span-2">
                 <span>{t("Campaign (optional)")}</span>
-                <input value={campaign} onChange={(e) => setCampaign(e.target.value)} list="campaign-names" placeholder={t("e.g. Vorpirin Multi Balm launch")} maxLength={60} autoComplete="off" />
-                <datalist id="campaign-names">
-                  {campaigns.map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
+                <CampaignPick value={campaign} onChange={setCampaign} campaigns={campaigns} />
                 <small>{t("Groups agreements on the list. Pick an existing campaign or type a new name. You can change it later.")}</small>
-              </label>
+              </div>
               <label className="field">
                 <span>{t("TikTok handle *")}</span>
                 <input {...text("handle")} placeholder="rache__empire" autoComplete="off" />
@@ -158,7 +157,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
               </label>
               <label className="field">
                 <span>{t("Country")}</span>
-                <select {...text("country")}>
+                <select value={f.country} onChange={(e) => setF((p) => ({ ...p, country: e.target.value, currency: CURRENCY_OF[e.target.value] ?? p.currency }))}>
                   {COUNTRIES.map((c) => (
                     <option key={c}>{c}</option>
                   ))}

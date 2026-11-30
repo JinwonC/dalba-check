@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/session";
 import CopyLink from "@/components/CopyLink";
 import Stepper from "@/components/Stepper";
 import { DeleteSelected, SelectAll } from "@/components/BulkDelete";
+import CampaignDelete from "@/components/CampaignDelete";
 import { deleteDeals } from "./deals/actions";
 import { STAGE_LABEL, campaignNames, daysSince, isDone, linkToken, listDeals, nextAction, stageOf, stepsDone, transferOverdue, waitingSince, type Stage, type Summary } from "@/lib/deals";
 import { isLive, itemsOf, money } from "@/lib/template";
@@ -161,7 +162,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             .filter(([, sum]) => sum > 0)
             .map(([cur, sum]) => money(sum, cur))
             .join(" + ") || "—"}{" "}
-          · {t("Videos {a}/{b}", { a: scoped.reduce((n, d) => n + d.vp.done, 0), b: scoped.reduce((n, d) => n + d.vp.total, 0) })}
+          · {t("Videos {a}/{b}", { a: scoped.reduce((n, d) => n + d.vp.done, 0), b: scoped.reduce((n, d) => n + d.vp.total, 0) })} · <CampaignDelete name={camp} count={all.filter((d) => d.campaign === camp).length} />
         </p>
       )}
 
@@ -241,7 +242,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 return (
                   <tr key={d.id} className={next.owner === "you" ? "row-todo" : ""}>
                     <td className="pick">
-                      <input type="checkbox" name="ids" value={d.id} data-handle={d.fields.handle} data-signed={d.signed_at ? "1" : "0"} aria-label={`@${d.fields.handle}`} />
+                      <input type="checkbox" name="ids" value={d.id} data-handle={d.fields.handle} data-signed={d.signed_at ? "1" : "0"} data-mine={isMine(d) ? "1" : "0"} aria-label={`@${d.fields.handle}`} />
                     </td>
                     <td>
                       <Link href={`/deals/${d.id}`} className="strong">

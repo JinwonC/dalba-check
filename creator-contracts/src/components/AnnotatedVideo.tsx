@@ -14,6 +14,8 @@ type Props = {
   /** Given on the manager's side while reviewing: add or remove a note. */
   onAdd?: (note: Omit<DraftNote, "id">) => void;
   onRemove?: (id: string) => void;
+  /** Feedback given on the previous version, shown beside this one so it can be checked point by point. */
+  earlier?: DraftNote[];
 };
 
 /**
@@ -21,7 +23,7 @@ type Props = {
  * optional box drawn on the picture and a comment. Picking a note jumps to
  * that moment and pauses there.
  */
-export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
+export default function AnnotatedVideo({ src, notes, onAdd, onRemove, earlier = [] }: Props) {
   const t = useT();
   const video = useRef<HTMLVideoElement>(null);
   const [now, setNow] = useState(0);
@@ -33,6 +35,10 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
   const from = useRef<{ x: number; y: number } | null>(null);
   const [text, setText] = useState("");
   const sorted = [...notes].sort((a, b) => a.t - b.t);
+  const stage = useRef<HTMLDivElement>(null);
+  const before = [...earlier].sort((a, b) => a.t - b.t).map((n) => ({ ...n, id: `earlier-${n.id}` }));
+  // Earlier points the reviewer has ticked off as fixed in this version.
+  const [fixed, setFixed] = useState<string[]>([]);
 
   useEffect(() => {
     const v = video.current;
@@ -62,6 +68,9 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
     v.currentTime = n.t;
     setNow(n.t);
     setPicked(n.id);
+    // On a phone the notes sit below the video: bring the paused frame back into view.
+    const box = stage.current?.getBoundingClientRect();
+    if (box && (box.top < 0 || box.bottom > window.innerHeight)) stage.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const start = () => {
@@ -105,14 +114,16 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
   };
 
   // The picked note stays up while paused on it; otherwise show whatever is near the current moment.
-  const shown = adding ? [] : sorted.filter((n) => (picked ? n.id === picked : Math.abs(n.t - now) <= NEAR));
+  const old = before.find((n) => n.id === picked);
+  const shown = adding ? [] : old ? [old] : sorted.filter((n) => (picked ? n.id === picked : Math.abs(n.t - now) <= NEAR));
 
   return (
-    <div className="av">
-      <div className="av-stage">
+    <div className={sorted.length || before.length || onAdd ? "av av-wide" : "av"}>
+      <div className="av-main">
+      <div className="av-stage" ref={stage}>
         <video ref={video} controls={!adding} playsInline preload="metadata" src={src} />
         <div className={adding ? "av-layer placing" : "av-layer"} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          {shown.map((n) => <Mark key={n.id} n={n} />)}
+          {shown.map((n) => <Mark key={n.id} n={n} old={n.id === old?.id} />)}
           {adding && <Mark n={adding} />}
           {adding && !adding.w && <span className="av-hint">{t("Drag on the video to draw a box (optional)")}</span>}
         </div>
@@ -120,7 +131,8 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
           <div className="av-caption">
             {shown.map((n) => (
               <p key={n.id}>
-                <b>{clock(n.t)}</b> {n.text}
+                <b>{clock(n.t)}</b> {n.id === old?.id && <i>{t("Earlier feedback")}: </i>}
+                {n.text}
               </p>
             ))}
           </div>
@@ -136,6 +148,9 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
         </div>
       )}
 
+      </div>
+
+      <div className="av-side">
       {sorted.length > 0 && (
         <ol className="av-notes">
           {sorted.map((n) => (
@@ -178,15 +193,36 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
             {t("Add feedback at this moment ({time})", { time: clock(now) })}
           </button>
         ))}
+
+      {before.length > 0 && (
+        <div className="av-earlier">
+          <strong className="small">{t("Feedback on the previous version: tap one to jump to that moment in this version")}</strong>
+          <ol className="av-notes">
+            {before.map((n) => (
+              <li key={n.id} className={picked === n.id ? "on" : ""}>
+                <button type="button" className={fixed.includes(n.id) ? "av-note fixed" : "av-note"} onClick={() => jump(n)}>
+                  <b>{clock(n.t)}</b>
+                  <span>{n.text}</span>
+                </button>
+                <label className="av-check">
+                  <input type="checkbox" checked={fixed.includes(n.id)} onChange={(e) => setFixed((all) => (e.target.checked ? [...all, n.id] : all.filter((x) => x !== n.id)))} />
+                  {t("Fixed")}
+                </label>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      </div>
     </div>
   );
 }
 
 /** The box drawn for a note. Notes from before boxes existed have a single spot, shown with an arrow. */
-function Mark({ n }: { n: Pick<DraftNote, "x" | "y" | "w" | "h"> }) {
+function Mark({ n, old }: { n: Pick<DraftNote, "x" | "y" | "w" | "h">; old?: boolean }) {
   if (n.x === undefined || n.y === undefined) return null;
   if (!n.w || !n.h) return n.w === 0 ? null : <Arrow x={n.x} y={n.y} />;
-  return <span className="av-box" style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, width: `${n.w * 100}%`, height: `${n.h * 100}%` }} />;
+  return <span className={old ? "av-box old" : "av-box"} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, width: `${n.w * 100}%`, height: `${n.h * 100}%` }} />;
 }
 
 /** An arrow pointing at a spot, with a ring on it. It comes from whichever side has room. */

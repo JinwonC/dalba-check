@@ -113,7 +113,7 @@ export default function PaymentRequest({ dealId, fields, videos, requested, expe
       {error && <p className="alert alert-warn">{error}</p>}
       {note && <p className="alert alert-info">{note}</p>}
       <button className={editing ? "btn" : "btn btn-primary"} disabled={pending}>
-        {pending ? t("Saving…") : editing ? t("Update request") : t("Transfer requested")}
+        {pending ? t("Saving…") : editing ? t("Update request") : t("Record transfer request")}
       </button>
     </form>
   );

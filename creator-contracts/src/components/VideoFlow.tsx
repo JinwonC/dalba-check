@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { upload } from "@vercel/blob/client";
 import type { Draft, DraftFile, DraftNote, Video, VideoGroup, VideoThread } from "@/lib/deals";
@@ -55,12 +55,12 @@ function Link({ url }: { url: string }) {
 }
 
 /** The draft itself: the uploaded video with its timed notes, or the link. */
-function DraftMedia({ d, files, notes, onAdd, onRemove }: { d: Draft; files: VideoFiles; notes: DraftNote[]; onAdd?: (n: Omit<DraftNote, "id">) => void; onRemove?: (id: string) => void }) {
+function DraftMedia({ d, files, notes, onAdd, onRemove, earlier }: { d: Draft; files: VideoFiles; notes: DraftNote[]; onAdd?: (n: Omit<DraftNote, "id">) => void; onRemove?: (id: string) => void; earlier?: DraftNote[] }) {
   const t = useT();
   if (d.file) {
     return (
       <div className="vplayer">
-        <AnnotatedVideo src={`${files.playBase}/${d.id}`} notes={notes} onAdd={onAdd} onRemove={onRemove} />
+        <AnnotatedVideo src={`${files.playBase}/${d.id}`} notes={notes} onAdd={onAdd} onRemove={onRemove} earlier={earlier} />
         <span className="muted small">
           {d.file.name} · {mb(d.file.size)} ·{" "}
           <a href={`${files.playBase}/${d.id}`} download={d.file.name}>
@@ -77,7 +77,24 @@ function DraftMedia({ d, files, notes, onAdd, onRemove }: { d: Draft; files: Vid
       </div>
     );
   }
-  return <p className="small muted">{t("The uploaded draft file was removed after review.")}</p>;
+  // The file is gone, but the feedback that was given on it stays readable.
+  return (
+    <>
+      <p className="small muted">{t("The uploaded draft file was removed after review.")}</p>
+      {notes.length > 0 && (
+        <ol className="av-notes">
+          {[...notes].sort((a, b) => a.t - b.t).map((n) => (
+            <li key={n.id}>
+              <span className="av-note">
+                <b>{`${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, "0")}`}</b>
+                <span>{n.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
 }
 
 function Feedback({ d, creator }: { d: Draft; creator: boolean }) {
@@ -94,11 +111,12 @@ function Feedback({ d, creator }: { d: Draft; creator: boolean }) {
 /** Upload a video file (or paste a link) as a draft. With `revises`, it becomes the next version of that video. */
 function DraftForm({ item, revises, title, button, a, files }: { item: number; revises?: string; title: string; button: string; a: VideoActions; files: VideoFiles }) {
   const t = useT();
-  const router = useRouter();
   const { run, error, pending } = useRun();
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [pickKey, setPickKey] = useState(0);
+  const uploading = useRef(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [upError, setUpError] = useState<string | null>(null);
   const [byLink, setByLink] = useState(!files.upload);
@@ -110,6 +128,7 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
     if (!file.type.startsWith("video/")) return setUpError(t("Choose a video file."));
     if (file.size > MAX_DRAFT_BYTES) return setUpError(t("This video is larger than {n}. Send a link instead, or export a smaller file.", { n: mb(MAX_DRAFT_BYTES) }));
     setProgress(0);
+    uploading.current = true;
     try {
       const safe = file.name.replace(/[^\w.-]+/g, "_").slice(-80) || "video.mp4";
       const blob = await upload(`${files.upload.prefix}${safe}`, file, {
@@ -117,18 +136,26 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
         handleUploadUrl: files.upload.url,
         contentType: file.type,
         multipart: file.size > 20 * 1024 * 1024,
-        onUploadProgress: (e) => setProgress(Math.round(e.percentage)),
+        // A progress event can arrive after the upload has finished; ignore it then, or the bar would never clear.
+        onUploadProgress: (e) => uploading.current && setProgress(Math.round(e.percentage)),
       });
-      const res = await a.submitDraft(item, "", note, { key: blob.pathname, name: file.name, size: file.size, type: file.type }, revises);
-      if (res && "error" in res) setUpError(res.error);
-      else {
-        setFile(null);
-        setNote("");
-        router.refresh();
-      }
+      const sent = { key: blob.pathname, name: file.name, size: file.size, type: file.type };
+      // The upload is done; recording the draft runs as a normal form action so the button always comes back.
+      uploading.current = false;
+      setProgress(null);
+      run(
+        () => a.submitDraft!(item, "", note, sent, revises),
+        () => {
+          setFile(null);
+          setNote("");
+          // A fresh file input, so the name of the video just sent is not left showing.
+          setPickKey((k) => k + 1);
+        },
+      );
     } catch (e) {
       setUpError(t("The upload failed. Check your connection and try again.") + (e instanceof Error && e.message ? ` (${e.message})` : ""));
     } finally {
+      uploading.current = false;
       setProgress(null);
     }
   };
@@ -154,7 +181,7 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
       ) : (
         <label className="vpick">
           {/* On a phone this opens the photo library; no capture attribute, so it is not limited to the camera. */}
-          <input type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={progress !== null} />
+          <input key={pickKey} type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={progress !== null} />
           <span>{file ? `${file.name} · ${mb(file.size)}` : t("Choose a video from your phone or computer")}</span>
         </label>
       )}
@@ -288,7 +315,14 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
           notes={reviewing ? notes : (d.notes ?? [])}
           onAdd={reviewing ? (n) => setNotes((all) => [...all, { ...n, id: `new-${all.length}-${n.t}` }]) : undefined}
           onRemove={reviewing ? (id) => setNotes((all) => all.filter((n) => n.id !== id)) : undefined}
+          earlier={!creator && state === "pending" && earlier[0] ? (earlier[0].notes ?? []) : undefined}
         />
+        {!creator && state === "pending" && earlier[0]?.feedback && (
+          <p className="vfeedback">
+            <strong>{t("Overall comment on the previous version")}</strong>
+            <span className="pre">{earlier[0].feedback}</span>
+          </p>
+        )}
         {d.note && (
           <p className="small pre">
             <span className="vlabel">{creator ? t("Your note") : t("Creator's note")}</span> {d.note}
@@ -312,6 +346,12 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
       {creator && state === "changes" && a.submitDraft && (
         <DraftForm item={item} revises={th.id} title={t("Upload version {n} of {name}", { n: version + 1, name })} button={t("Send version {n} for review", { n: version + 1 })} a={a} files={files} />
       )}
+      {creator && state === "pending" && a.submitDraft && (
+        <details className="vreplace">
+          <summary className="small">{t("Have a better cut? Replace this draft")}</summary>
+          <DraftForm item={item} revises={th.id} title={t("Replace the draft of {name} that is in review", { name })} button={t("Replace draft")} a={a} files={files} />
+        </details>
+      )}
       {creator && state === "pending" && a.withdrawDraft && (
         <button type="button" className="linkish small" disabled={pending} onClick={() => window.confirm(t("Take this draft back?")) && run(() => a.withdrawDraft!(d.id))}>
           {version > 1 ? t("Take version {n} back", { n: version }) : t("Take back")}
@@ -322,6 +362,7 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
           className="vform"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!/tiktok\.com/i.test(url) && !window.confirm(t("This does not look like a TikTok link. Submit it anyway?"))) return;
             run(() => a.publish!(d.id, url, spark));
           }}
         >
@@ -330,6 +371,9 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
           <button className="btn btn-primary" disabled={pending}>
             {pending ? t("Sending…") : t("Submit posted video")}
           </button>
+          <small className="muted">
+            {t("Spark code: on your posted video tap ··· > Ad settings, turn on Ad authorization, then Generate code. Choose the longest period offered and paste the code here.")}
+          </small>
         </form>
       )}
 
@@ -369,7 +413,7 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
 
       {earlier.length > 0 && (
         // Open while a new version is under review, so the feedback it answers is in view.
-        <details className="vhistory" open={state === "pending" && !creator}>
+        <details className="vhistory">
           <summary>{t("Earlier versions and their feedback ({n})", { n: earlier.length })}</summary>
           {earlier.map((old, i) => (
             <div key={old.id} className="vversion vold">

@@ -385,3 +385,9 @@ export function canonicalDocument(f: Fields, clauses: Clause[]): string {
 
 /** Largest draft video a creator can upload straight to the site. */
 export const MAX_DRAFT_BYTES = 500 * 1024 * 1024;
+
+/** Written into a bank field when the creator does not have that detail and has told their manager instead. */
+export const TOLD_MANAGER = "To be confirmed (creator told their d'Alba manager)";
+/** Bank details a creator paid in the US must give (or mark as told to the manager). */
+export const US_REQUIRED: (keyof Billing)[] = ["bankName", "accountNumber", "routingNumber", "swift"];
+export const isUS = (f: Pick<Fields, "country">) => f.country === "US";

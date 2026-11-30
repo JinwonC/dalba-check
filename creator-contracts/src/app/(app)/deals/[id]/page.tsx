@@ -8,7 +8,7 @@ import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import Stepper from "@/components/Stepper";
 import { NO_VIDEOS, STAGE_LABEL, campaignNames, listDeals, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
 import VideoFlow from "@/components/VideoFlow";
-import { EMPTY_BILLING, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
+import { EMPTY_BILLING, TOLD_MANAGER, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate, fmtWhen, type Lang, type T } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
 import { origin } from "@/lib/url";
@@ -48,6 +48,8 @@ const EVENT_LABEL: Record<string, string> = {
   reassigned: "Manager changed",
   video_added: "Video link added",
   campaign_set: "Campaign changed",
+  creator_emailed: "Email sent to the creator",
+  creator_email_failed: "Email to the creator failed",
   draft_submitted: "Creator sent a draft",
   draft_withdrawn: "Creator took a draft back",
   draft_approved: "Draft approved",
@@ -97,6 +99,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const creator = await ensureCreator(f.handle);
   const home = creator ? `${base}${homePath(creator)}` : "";
   const cancelled = !!deal.cancelled_at;
+  const pendingBank = billing ? ([["routingNumber", "Routing number"], ["swift", "SWIFT code"]] as const).filter(([k]) => billing[k] === TOLD_MANAGER).map(([, label]) => label) : [];
   const signed = !!deal.signed_at;
   const custom = deal.clauses.filter((x) => clauseState(x) !== "standard");
   // An invoice-only deal has no clauses at all, which is not a "removed clause".
@@ -116,6 +119,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             {money(f.fee, f.currency)}
             {f.commissionPct > 0 && ` + ${f.commissionPct}% ${t("commission")}`} · {t("{a} to {b}", { a: medDate(f.startDate), b: medDate(f.endDate) })} · {f.country} · {t("Manager")}: {deal.manager}
             {deal.manager_email && ` (${deal.manager_email})`}
+            {(deal.contact_email || f.creatorEmail) && ` · ${t("Creator email")}: ${deal.contact_email || f.creatorEmail}`}
             {(deal.manager_email ? deal.manager_email !== user.email : deal.manager !== user.name) && !cancelled && (
               <>
                 {" "}
@@ -131,6 +135,13 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span>
         </div>
       </div>
+
+      {pendingBank.length > 0 && !deal.paid_at && (
+        <div className="alert alert-warn">
+          <strong>{t("Bank details to confirm with the creator")}</strong>
+          <p style={{ margin: "4px 0 0" }}>{t("The creator did not have these and says they told you: {list}. Get them before the transfer request.", { list: pendingBank.map((x) => t(x)).join(", ") })}</p>
+        </div>
+      )}
 
       {home && !cancelled && deal.sent_at && (
         <section className="card">
@@ -393,7 +404,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               <span className="muted small">{when(e.at)}</span>
               <span>
                 {t(EVENT_LABEL[e.type] ?? e.type)}
-                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_") || e.type === "campaign_set") && <span className="muted small"> · {e.detail}</span>}
+                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_") || e.type.startsWith("creator_email") || e.type === "campaign_set") && <span className="muted small"> · {e.detail}</span>}
                 <span className="muted small"> · {e.actor}</span>
               </span>
             </li>
@@ -401,7 +412,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         </ul>
       </section>
 
-      <DeleteDeal dealId={id} handle={f.handle} signed={signed} />
+      {(deal.manager_email ? deal.manager_email === user.email : deal.manager === user.name) && <DeleteDeal dealId={id} handle={f.handle} signed={signed} />}
     </>
   );
 }

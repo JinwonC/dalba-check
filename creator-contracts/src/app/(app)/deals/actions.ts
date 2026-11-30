@@ -4,13 +4,16 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
-import { cleanCampaign, draftPrefix, type DraftNote, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
+import { campaignNames, cleanCampaign, listDeals, draftPrefix, type DraftNote, destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
 import { appendRequestRow, sheetConfigured } from "@/lib/sheets";
 import { removePrefix, writeBytes } from "@/lib/store";
-import { resetCreatorCode } from "@/lib/creators";
+import { ensureCreator, homePath, resetCreatorCode } from "@/lib/creators";
+import { notifyCreator } from "@/lib/notify";
+import { origin } from "@/lib/url";
+import { after } from "next/server";
 import { defaultFields, joinNames, liveFee, type Clause, type Fields, type Item } from "@/lib/template";
 
 function cleanFields(input: Partial<Fields>): Fields {
@@ -143,7 +146,7 @@ export async function saveDeal(id: string | null, rawFields: Partial<Fields>, ra
   // An invoice-only deal carries no agreement text.
   const clauses = fields.invoiceOnly ? [] : cleanClauses(rawClauses);
   const { t } = await getT();
-  const campaign = cleanCampaign(rawCampaign);
+  const campaign = await existingCampaign(rawCampaign);
   if (!fields.handle) return { error: t("Enter the creator's TikTok handle.") };
   if (send) {
     const miss = missingForSend(fields, clauses);
@@ -368,6 +371,21 @@ export async function markPaid(id: string) {
     d.paid_at ??= now();
     return { event: "paid" };
   });
+  await tellCreator(id, "paid");
+}
+
+/** Email the creator about a step, after the response has gone out. Uses the email they gave when signing. */
+async function tellCreator(id: string, kind: "feedback" | "approved" | "paid", detail?: string) {
+  const base = await origin();
+  after(async () => {
+    const deal = await getDeal(id);
+    const to = deal?.contact_email || deal?.fields.creatorEmail;
+    if (!deal || !to) return;
+    const creator = await ensureCreator(deal.fields.handle);
+    const homeUrl = creator ? `${base}${homePath(creator)}` : base;
+    const sent = await notifyCreator({ managerEmail: deal.manager_email, manager: deal.manager, to, handle: deal.fields.handle, kind, homeUrl, detail });
+    if (sent !== "off") await updateDeal(id, "system", () => ({ event: sent === "sent" ? "creator_emailed" : "creator_email_failed", detail: kind }));
+  });
 }
 
 export async function cancelDeal(id: string) {
@@ -442,6 +460,8 @@ export async function reviewDraftAction(id: string, draftId: string, approve: bo
     return problem ? { error: problem } : { event: approve ? "draft_approved" : "draft_changes", detail: approve ? undefined : summary };
   });
   if ("error" in res) return { error: t(res.error) };
+  const timed = notes.map((n) => `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, "0")}  ${n.text}`);
+  await tellCreator(id, approve ? "approved" : "feedback", approve ? undefined : [feedback, ...timed].filter(Boolean).join("\n"));
   revalidatePath("/");
   revalidatePath(`/deals/${id}`);
   return { ok: true };
@@ -485,10 +505,37 @@ export async function resetHomeLink(handle: string): Promise<void> {
   if (next) console.log(`creator home link replaced: @${next.handle} by ${user.name} <${user.email}>`);
 }
 
+/** "rm launch" joins an existing "RM Launch" instead of becoming a second campaign. */
+async function existingCampaign(raw: string): Promise<string> {
+  const name = cleanCampaign(raw);
+  if (!name) return "";
+  return campaignNames(await listDeals()).find((c) => c.toLowerCase() === name.toLowerCase()) ?? name;
+}
+
+/** Delete a campaign: every agreement in it goes back to "no campaign". The agreements themselves are kept. */
+export async function deleteCampaign(rawName: string): Promise<{ ok: true; count: number }> {
+  const user = await requireUser();
+  const name = cleanCampaign(rawName);
+  let count = 0;
+  if (name) {
+    for (const s of await listDeals()) {
+      if (s.campaign !== name) continue;
+      const res = await updateDeal(s.id, user.name, (d) => {
+        d.campaign = undefined;
+        return { event: "campaign_set", detail: "-" };
+      });
+      if (!("error" in res)) count++;
+      revalidatePath(`/deals/${s.id}`);
+    }
+  }
+  revalidatePath("/");
+  return { ok: true, count };
+}
+
 /** Put one or several deals in a campaign (or take them out with an empty name). Allowed at any stage. */
 export async function setCampaign(ids: string[], rawName: string): Promise<{ ok: true; count: number }> {
   const user = await requireUser();
-  const name = cleanCampaign(rawName);
+  const name = await existingCampaign(rawName);
   let count = 0;
   for (const id of [...new Set((ids || []).map(String))].slice(0, 200)) {
     const res = await updateDeal(id, user.name, (d) => {
@@ -503,12 +550,16 @@ export async function setCampaign(ids: string[], rawName: string): Promise<{ ok:
   return { ok: true, count };
 }
 
+/** A deal belongs to the manager whose email is on it (or whose name is, for deals from before emails were recorded). */
+const ownedBy = (d: { manager: string; manager_email?: string }, user: { name: string; email: string }) => (d.manager_email ? d.manager_email === user.email : d.manager === user.name);
+
 /** Permanently delete a deal at any stage. The manager must type the creator's handle to confirm. */
 export async function deleteDeal(id: string, typedHandle: string): Promise<{ error: string } | undefined> {
   const user = await requireUser();
   const { t } = await getT();
   const deal = await getDeal(id);
   if (!deal) return { error: t("Deal not found.") };
+  if (!ownedBy(deal, user)) return { error: t("Only the manager of this agreement can delete it. Take it over first if it is now yours.") };
   if (String(typedHandle || "").trim().replace(/^@/, "").toLowerCase() !== deal.fields.handle.toLowerCase()) return { error: t("The handle does not match.") };
   console.log(`deal deleted: ${id} @${deal.fields.handle} by ${user.name} <${user.email}>`);
   await destroyDeal(id);
@@ -522,7 +573,8 @@ export async function deleteDeals(formData: FormData): Promise<void> {
   const ids = [...new Set(formData.getAll("ids").map(String))].slice(0, 200);
   for (const id of ids) {
     const deal = await getDeal(id);
-    if (!deal) continue;
+    // Other managers' agreements are left alone, even if they were ticked.
+    if (!deal || !ownedBy(deal, user)) continue;
     console.log(`deal deleted: ${id} @${deal.fields.handle} by ${user.name} <${user.email}>`);
     await destroyDeal(id);
   }

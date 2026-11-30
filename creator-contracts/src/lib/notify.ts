@@ -57,3 +57,41 @@ export async function notifyDraft(opts: { to: string; manager: string; handle: s
 <p><a href="${esc(opts.dealUrl)}">${esc(opts.dealUrl)}</a></p>`;
   await sendToManager(opts.to, subject, html);
 }
+
+/**
+ * Email to the creator, sent from their manager's own NAVER WORKS mailbox so a
+ * reply goes straight to the manager. Skipped when the creator gave no email or
+ * the manager has no staff account. Never throws: a failed email must not undo
+ * the action that triggered it.
+ */
+export async function notifyCreator(opts: { managerEmail?: string; manager: string; to?: string; handle: string; kind: "feedback" | "approved" | "paid"; homeUrl: string; detail?: string }): Promise<"sent" | "off" | "failed"> {
+  const account = findByEmail(opts.managerEmail);
+  const to = String(opts.to || "").trim();
+  if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return "off";
+  const copy = {
+    feedback: { subject: "d'Alba: feedback on your draft", line: "We reviewed your draft and left feedback. Please open your page, check the notes on the video, and upload a new version in the same video card." },
+    approved: { subject: "d'Alba: your draft is approved", line: "Your draft is approved. Please post the video, then open your page and enter the video link and its Spark code." },
+    paid: { subject: "d'Alba: your payment has been sent", line: "Your payment has been sent. It can take a few business days to arrive, depending on your bank." },
+  }[opts.kind];
+  const html = `<p>Hi @${esc(opts.handle)},</p>
+<p>${copy.line}</p>
+${opts.detail ? `<p style="border-left:3px solid #f2c029;padding-left:10px;white-space:pre-wrap">${esc(opts.detail)}</p>` : ""}
+<p><a href="${esc(opts.homeUrl)}">Open your d'Alba page</a></p>
+<p>Questions? Just reply to this email.<br>${esc(opts.manager)}, d'Alba</p>`;
+  try {
+    const transporter = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port: SMTP_PORT,
+      secure: SMTP_PORT === 465,
+      requireTLS: SMTP_PORT !== 465,
+      auth: { user: account.email, pass: account.appPassword },
+      connectionTimeout: 15000,
+      socketTimeout: 20000,
+    });
+    await transporter.sendMail({ from: { name: `${opts.manager} (d'Alba)`, address: account.email }, to, subject: copy.subject, html });
+    return "sent";
+  } catch (e) {
+    console.error("creator notification failed", e);
+    return "failed";
+  }
+}

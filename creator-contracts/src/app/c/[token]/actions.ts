@@ -8,7 +8,7 @@ import { encryptJson, sha256 } from "@/lib/crypto";
 import { addDraft, draftPrefix, getDealByToken, publishDraft, updateDeal, type DraftFile } from "@/lib/deals";
 import { exists, remove } from "@/lib/store";
 import { cleanUrl } from "@/lib/url-check";
-import { EMPTY_BILLING, canonicalDocument, type Billing, type Signature } from "@/lib/template";
+import { EMPTY_BILLING, TOLD_MANAGER, US_REQUIRED, canonicalDocument, isUS, type Billing, type Signature } from "@/lib/template";
 
 export type CreatorResult = { error: string } | { ok: true };
 
@@ -17,7 +17,7 @@ const REQUIRED: (keyof Billing)[] = ["beneficiaryName", "beneficiaryAddress", "b
 export async function signDeal(
   token: string,
   rawBilling: Billing,
-  sig: { signature: string; name: string; title: string; consent: boolean },
+  sig: { signature: string; name: string; title: string; consent: boolean; email?: string },
 ): Promise<CreatorResult> {
   const deal = await getDealByToken(token);
   if (!deal || !deal.sent_at || deal.cancelled_at) return { error: "This link is no longer active. Please contact your d'Alba manager." };
@@ -26,7 +26,16 @@ export async function signDeal(
   const billing = { ...EMPTY_BILLING };
   for (const k of Object.keys(EMPTY_BILLING) as (keyof Billing)[]) billing[k] = String(rawBilling?.[k] ?? "").trim().slice(0, 300);
   if (REQUIRED.some((k) => !billing[k])) return { error: "Please complete the required payment details." };
-  if (!billing.swift && !billing.routingNumber && !billing.iban) return { error: "Enter at least one of: routing number, SWIFT code or IBAN." };
+  if (isUS(deal.fields)) {
+    // US payments need all four; a routing number or SWIFT code the creator does not have is marked as told to the manager.
+    const labels: Partial<Record<keyof Billing, string>> = { bankName: "bank name", accountNumber: "account number", routingNumber: "routing number", swift: "SWIFT code" };
+    const missing = US_REQUIRED.filter((k) => !billing[k]).map((k) => labels[k]);
+    if (missing.length) return { error: `Please enter your ${missing.join(", ")}. If you do not have a routing number or SWIFT code, tell your d'Alba manager and tick "I have told my manager".` };
+    if (billing.routingNumber !== TOLD_MANAGER && !/^\d{9}$/.test(billing.routingNumber.replace(/[\s-]/g, ""))) return { error: "A US routing number has 9 digits. Please check it." };
+    if (billing.swift !== TOLD_MANAGER && !/^[A-Za-z0-9]{8,11}$/.test(billing.swift.replace(/\s/g, ""))) return { error: "A SWIFT code has 8 or 11 letters and digits. Please check it." };
+  } else if (!billing.swift && !billing.routingNumber && !billing.iban) return { error: "Enter at least one of: routing number, SWIFT code or IBAN." };
+  const email = String(sig?.email ?? "").trim().slice(0, 200);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter your email address so we can send you updates." };
 
   const signature = String(sig?.signature ?? "").trim().slice(0, 120);
   const name = String(sig?.name ?? "").trim().slice(0, 120);
@@ -48,6 +57,7 @@ export async function signDeal(
     d.billing_enc = billingEnc;
     d.signature = record;
     d.signed_at = signedAt;
+    d.contact_email = email;
     // No agreement to stamp and no content to wait for: an invoice goes straight to the transfer request.
     if (d.fields.invoiceOnly) {
       d.executed_at ??= signedAt;
@@ -104,17 +114,20 @@ export async function submitDraft(token: string, item: number, rawUrl: string, r
     if (!key.startsWith(draftPrefix(deal.id)) || key.includes("..") || !(await exists(key))) return { error: "The upload did not finish. Please try again." };
     file = { key, name: short(upload.name, 200) || "video", size: Number(upload.size) || 0, type: /^video\//.test(String(upload.type)) ? String(upload.type).slice(0, 60) : "video/mp4" };
   }
+  const replaced: { removed?: string } = {};
   const url = file ? "" : cleanUrl(rawUrl);
   if (!file && !url) return { error: "Choose a video to upload, or paste the full link to your draft starting with https://" };
   const res = await updateDeal(deal.id, "creator", (d) => {
     if (d.content_done_at) return { error: "The content is already confirmed. Contact your d'Alba manager." };
-    const problem = addDraft(d, item, url, short(rawNote, 500), file, revises ? String(revises).slice(0, 40) : undefined);
+    replaced.removed = undefined;
+    const problem = addDraft(d, item, url, short(rawNote, 500), file, revises ? String(revises).slice(0, 40) : undefined, replaced);
     return problem ? { error: problem } : { event: "draft_submitted", detail: url || file?.name };
   });
   if ("error" in res) {
     if (file) await remove(file.key);
     return res;
   }
+  if (replaced.removed) await remove(replaced.removed);
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "";
   const saved = res.deal;

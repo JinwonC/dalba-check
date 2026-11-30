@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setCampaign } from "@/app/(app)/deals/actions";
 import { useT } from "@/components/Lang";
+import CampaignPick from "@/components/CampaignPick";
 
 /** Shows the deal's campaign and lets a manager set, change or clear it at any stage. */
 export default function CampaignEdit({ dealId, campaign, campaigns }: { dealId: string; campaign: string; campaigns: string[] }) {
@@ -32,12 +33,7 @@ export default function CampaignEdit({ dealId, campaign, campaigns }: { dealId: 
   }
   return (
     <form className="campaign-edit" onSubmit={save}>
-      <input value={value} onChange={(e) => setValue(e.target.value)} list="campaign-names" placeholder={t("Campaign name (empty for none)")} aria-label={t("Campaign")} maxLength={60} autoFocus />
-      <datalist id="campaign-names">
-        {campaigns.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
+      <CampaignPick value={value} onChange={setValue} campaigns={campaigns} />
       <button className="btn btn-sm btn-primary" disabled={busy}>
         {busy ? t("Saving…") : t("Save")}
       </button>

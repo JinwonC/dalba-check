@@ -39,6 +39,8 @@ export type Draft = {
   at: string;
   status: "pending" | "approved" | "changes";
   feedback?: string;
+  /** "Video n" within its product, fixed when the video's first draft is sent so the number never shifts. */
+  n?: number;
   /** The video this draft is a version of: the id of that video's first draft. Absent on a first draft. */
   thread?: string;
   /** Feedback pinned to moments in an uploaded draft video. */
@@ -96,11 +98,21 @@ export function videoGroups(d: WithVideos): VideoGroup[] {
     const vids = videos.filter((v) => v.item === i);
     const byThread = new Map<string, Draft[]>();
     for (const x of mine) byThread.set(threadOf(x), [...(byThread.get(threadOf(x)) ?? []), x]);
-    const threads: VideoThread[] = [...byThread.entries()].map(([id, versions], n) => {
+    // Numbers are stored on the drafts; videos from before that get the lowest free numbers.
+    const taken = new Set(mine.map((x) => x.n).filter((n): n is number => !!n));
+    let free = 0;
+    const threads: VideoThread[] = [...byThread.entries()].map(([id, versions]) => {
       const latest = versions[versions.length - 1];
       const video = vids.find((v) => versions.some((x) => x.id === v.draft));
-      return { id, n: n + 1, versions, latest, video, state: video ? "posted" : latest.status };
+      let n = versions.find((x) => x.n)?.n;
+      if (!n) {
+        do free++;
+        while (taken.has(free));
+        n = free;
+      }
+      return { id, n, versions, latest, video, state: video ? "posted" : latest.status };
     });
+    threads.sort((a, b) => a.n - b.n);
     const loose = vids.filter((v) => !threads.some((t) => t.video?.id === v.id));
     return { item: i, product: it.product, count: it.count, videos: vids, drafts: mine, threads, loose, open: Math.max(0, it.count - threads.length - loose.length) };
   });
@@ -123,19 +135,30 @@ export function videoProgress(d: WithVideos): VideoProgress {
 
 // The functions below mutate a deal document and return an error message or null.
 
-/** A first draft of a new video, or (with `revises`) a new version of a video that was sent back for changes. */
-export function addDraft(d: Deal, item: number, url: string, note: string, file?: DraftFile, revises?: string): string | null {
+/**
+ * A first draft of a new video, or (with `revises`) the next version of a video
+ * that was sent back for changes, or a replacement for a draft still waiting
+ * for review. `out.removed` is set to the replaced draft's file, if it had one.
+ */
+export function addDraft(d: Deal, item: number, url: string, note: string, file?: DraftFile, revises?: string, out: { removed?: string } = {}): string | null {
   const group = videoGroups(d).find((g) => g.item === item);
   if (!group) return "Product not found.";
   let thread: string | undefined;
+  let n = Math.max(0, ...group.threads.map((t) => t.n)) + 1;
   if (revises) {
     const target = group.threads.find((t) => t.id === revises || t.versions.some((x) => x.id === revises));
     if (!target) return "Draft not found.";
-    if (target.state !== "changes") return "This video is not waiting for a new version.";
+    if (target.state !== "changes" && target.state !== "pending") return "This video is not waiting for a new version.";
     thread = target.id;
+    n = target.n;
+    if (target.state === "pending") {
+      // Not reviewed yet: the new upload takes its place instead of becoming another version.
+      out.removed = target.latest.file?.key;
+      d.drafts = (d.drafts ?? []).filter((x) => x.id !== target.latest.id);
+    }
   } else if (group.open <= 0) return "Every video for this product already has a draft. Upload new versions inside the video they belong to.";
   if (url && (d.drafts ?? []).some((x) => x.url === url && x.status !== "changes")) return "This draft link was already submitted.";
-  d.drafts = [...(d.drafts ?? []), { id: newId(), item, url, ...(thread ? { thread } : {}), ...(file ? { file } : {}), ...(note ? { note } : {}), at: now(), status: "pending" }];
+  d.drafts = [...(d.drafts ?? []), { id: newId(), item, url, n, ...(thread ? { thread } : {}), ...(file ? { file } : {}), ...(note ? { note } : {}), at: now(), status: "pending" }];
   return null;
 }
 
@@ -183,6 +206,8 @@ export type Deal = Stamps & {
   secret: string; // second half of the creator link
   manager: string;
   manager_email?: string;
+  /** Email the creator gave when signing; updates about drafts and payment go here. */
+  contact_email?: string;
   /** Campaign this deal belongs to, e.g. a product launch. Free text; can be set or changed at any stage. */
   campaign?: string;
   /** What was sent to the internal work-request sheet for the transfer. */

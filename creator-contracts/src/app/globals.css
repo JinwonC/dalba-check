@@ -567,3 +567,40 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .home-finished { background: #f4f2ea; }
 .home-finished .home-row a { background: transparent; }
 .home-finished .home-title { font-weight: 600; color: #4c4741; }
+
+/* Player on the left, feedback beside it on a wide screen */
+.av-main, .av-side { display: grid; gap: 8px; min-width: 0; justify-items: start; grid-template-columns: minmax(0, 1fr); }
+.av-side { width: 100%; }
+@media (min-width: 900px) {
+  .av.av-wide { grid-template-columns: auto minmax(280px, 1fr); align-items: start; gap: 16px; }
+  .av.av-wide .av-main { position: sticky; top: 12px; }
+  .av.av-wide .av-stage video { max-height: 70vh; }
+}
+.av-note b { white-space: nowrap; flex-shrink: 0; }
+/* Captions sit at the top so they never cover the player's own controls. */
+.av-caption { top: 8px; bottom: auto; }
+.av-caption i { font-style: normal; opacity: 0.8; }
+.av-earlier { width: 100%; display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.av-box.old { border-style: dashed; background: rgba(255, 255, 255, 0.12); }
+.av-note.fixed { opacity: 0.55; text-decoration: line-through; }
+.av-check { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
+.av-check input { width: auto; min-height: 0; }
+span.av-note { cursor: default; }
+
+/* Campaign picker */
+.camppick { display: grid; gap: 8px; }
+.camppick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+button.camp { font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+button.camp[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+button.camp-new { border-style: dashed; }
+.bulkbar.bulk-camp { flex-wrap: wrap; justify-content: flex-start; }
+.bulkbar.bulk-camp .camppick { flex: 1 1 100%; font-weight: 400; }
+
+/* Sign page: what this deal is, and "I told my manager" */
+.dealsum { margin-bottom: 10px; }
+.dealsum ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.tellbox { border: 1px solid var(--ink); border-left-width: 5px; border-radius: 8px; background: var(--yellow-wash); padding: 8px 10px; display: grid; gap: 6px; }
+.tellbox p { margin: 0; }
+div.field > label.field { margin: 0; }
+.vreplace > summary { cursor: pointer; color: var(--muted); }
+.vreplace[open] > summary { margin-bottom: 8px; }

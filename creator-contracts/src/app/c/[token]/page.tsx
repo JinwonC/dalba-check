@@ -56,7 +56,8 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
               ? "Your agreement is signed and your invoice is on file. There is nothing else you need to send here. Confirm each livestream session with your d'Alba manager at least 24 hours ahead."
               : "Your agreement is signed and your invoice is on file. Each video has its own card below: upload a draft, we approve it or send feedback, you upload a new version in the same card if needed, then you post it and enter its link and Spark code. Keep this page's link."}
           </p>
-          <dl className="hero-stats" hidden={inv || isLive(deal.fields)}>
+          {!inv && !isLive(deal.fields) && (
+          <dl className="hero-stats">
             <div>
               <dt>Videos posted</dt>
               <dd>
@@ -76,8 +77,10 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
               <dd className="hero-date">{longDate(deal.fields.endDate)}</dd>
             </div>
           </dl>
+          )}
         </header>
-        <section className="card" hidden={inv || isLive(deal.fields)}>
+        {!inv && !isLive(deal.fields) && (
+        <section className="card">
           <h2>Your videos</h2>
           <LangProvider lang="en">
             <VideoFlow
@@ -93,6 +96,7 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
             />
           </LangProvider>
         </section>
+        )}
         <details className="card">
           <summary>
             <h2>{inv ? "Your invoice" : "Your signed agreement and invoice"}</h2>
@@ -137,7 +141,7 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
           <p className="pre">{deal.change_request}</p>
         </div>
       )}
-      <SignFlow token={token} fields={deal.fields} clauses={deal.clauses} />
+      <SignFlow token={token} fields={deal.fields} clauses={deal.clauses} manager={deal.manager} campaign={deal.campaign} />
     </Shell>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { setCampaign } from "@/app/(app)/deals/actions";
 import { useT } from "@/components/Lang";
+import CampaignPick from "@/components/CampaignPick";
 
 /** Header checkbox that ticks every row in the same form. */
 export function SelectAll() {
@@ -27,7 +28,7 @@ export function DeleteSelected({ campaigns = [] }: { campaigns?: string[] }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<{ id: string; handle: string; signed: boolean }[]>([]);
+  const [picked, setPicked] = useState<{ id: string; handle: string; signed: boolean; mine: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function DeleteSelected({ campaigns = [] }: { campaigns?: string[] }) {
     if (!form) return;
     const read = () =>
       setPicked(
-        [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]:checked')].map((b) => ({ id: b.value, handle: b.dataset.handle || "", signed: b.dataset.signed === "1" })),
+        [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]:checked')].map((b) => ({ id: b.value, handle: b.dataset.handle || "", signed: b.dataset.signed === "1", mine: b.dataset.mine === "1" })),
       );
     form.addEventListener("change", read);
     read();
@@ -45,9 +46,14 @@ export function DeleteSelected({ campaigns = [] }: { campaigns?: string[] }) {
   const submit = () => {
     const form = ref.current?.closest("form");
     if (!form || !picked.length) return;
-    const names = picked.map((p) => `@${p.handle}`).join(", ");
-    const signed = picked.filter((p) => p.signed).length;
-    const lines = [t("Delete {n} agreement(s) permanently?", { n: picked.length }), names];
+    // Only your own agreements can be deleted; the rest stay.
+    const own = picked.filter((p) => p.mine);
+    const others = picked.length - own.length;
+    if (!own.length) return void window.alert(t("These agreements belong to other managers, so they cannot be deleted here."));
+    const names = own.map((p) => `@${p.handle}`).join(", ");
+    const signed = own.filter((p) => p.signed).length;
+    const lines = [t("Delete {n} agreement(s) permanently?", { n: own.length }), names];
+    if (others) lines.push(t("{n} selected agreement(s) belong to other managers and will not be deleted.", { n: others }));
     if (signed) lines.push(t("{n} of them are signed. Download the signed PDFs first if you need a record.", { n: signed }));
     lines.push(t("This cannot be undone."));
     if (!window.confirm(lines.join("\n\n"))) return;
@@ -74,29 +80,9 @@ export function DeleteSelected({ campaigns = [] }: { campaigns?: string[] }) {
 
   if (naming) {
     return (
-      <div ref={ref} className="bulkbar on">
+      <div ref={ref} className="bulkbar on bulk-camp">
         <span>{t("Campaign for {n} agreement(s)", { n: picked.length })}</span>
-        <input
-          className="bulk-input"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              assign();
-            }
-          }}
-          list="bulk-campaigns"
-          placeholder={t("Campaign name (empty for none)")}
-          aria-label={t("Campaign")}
-          maxLength={60}
-          autoFocus
-        />
-        <datalist id="bulk-campaigns">
-          {campaigns.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
+        <CampaignPick value={name} onChange={setName} campaigns={campaigns} />
         <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={assign}>
           {busy ? t("Saving…") : t("Save")}
         </button>
