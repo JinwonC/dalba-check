@@ -44,8 +44,11 @@ export type Draft = {
   reviewed_at?: string;
   reviewed_by?: string;
 };
-/** A comment at second `t` of the video; x and y (0 to 1) mark a spot on the picture. */
-export type DraftNote = { id: string; t: number; x?: number; y?: number; text: string };
+/**
+ * A comment at second `t` of the video. x, y, w and h (0 to 1, from the top-left corner) are a box drawn on the
+ * picture. Notes saved before boxes existed have only x and y, a single spot.
+ */
+export type DraftNote = { id: string; t: number; x?: number; y?: number; w?: number; h?: number; text: string };
 export type DraftFile = { key: string; name: string; size: number; type: string };
 /** Where a deal's uploaded draft videos are stored. */
 export const draftPrefix = (dealId: string) => `drafts/${dealId}/`;

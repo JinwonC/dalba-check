@@ -427,7 +427,10 @@ export async function reviewDraftAction(id: string, draftId: string, approve: bo
     .map((n) => {
       const x = unit(n?.x);
       const y = unit(n?.y);
-      return { t: Math.min(36000, Math.max(0, Math.round((Number(n?.t) || 0) * 10) / 10)), ...(x !== undefined && y !== undefined ? { x, y } : {}), text: String(n?.text || "").trim().slice(0, 500) };
+      const w = unit(n?.w);
+      const h = unit(n?.h);
+      const box = x !== undefined && y !== undefined ? (w && h ? { x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) } : { x, y }) : {};
+      return { t: Math.min(36000, Math.max(0, Math.round((Number(n?.t) || 0) * 10) / 10)), ...box, text: String(n?.text || "").trim().slice(0, 500) };
     })
     .filter((n) => n.text)
     .sort((a, b) => a.t - b.t);

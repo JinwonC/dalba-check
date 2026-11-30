@@ -18,8 +18,8 @@ type Props = {
 
 /**
  * A video with feedback pinned to moments in it. Each note has a time, an
- * optional point on the picture (shown as an arrow) and a comment. Picking a
- * note jumps to that moment and pauses there.
+ * optional box drawn on the picture and a comment. Picking a note jumps to
+ * that moment and pauses there.
  */
 export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
   const t = useT();
@@ -27,8 +27,10 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
   const [now, setNow] = useState(0);
   const [duration, setDuration] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
-  // While adding a note: the paused moment, the point tapped on the picture, and the comment.
-  const [adding, setAdding] = useState<{ t: number; x?: number; y?: number } | null>(null);
+  // While adding a note: the paused moment, the box dragged on the picture, and the comment.
+  const [adding, setAdding] = useState<{ t: number; x?: number; y?: number; w?: number; h?: number } | null>(null);
+  // Where the current drag started, as fractions of the picture.
+  const from = useRef<{ x: number; y: number } | null>(null);
   const [text, setText] = useState("");
   const sorted = [...notes].sort((a, b) => a.t - b.t);
 
@@ -71,17 +73,33 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
     setAdding({ t: Math.round(v.currentTime * 10) / 10 });
   };
 
-  const place = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!adding) return;
+  const at = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
-    const y = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
-    setAdding({ ...adding, x, y });
+    return { x: Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)) };
+  };
+  // Drag from one corner to the other to draw the box.
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!adding) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    from.current = at(e);
+    setAdding({ t: adding.t, x: from.current.x, y: from.current.y, w: 0, h: 0 });
+  };
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!adding || !from.current) return;
+    const p = at(e);
+    setAdding({ t: adding.t, x: Math.min(from.current.x, p.x), y: Math.min(from.current.y, p.y), w: Math.abs(p.x - from.current.x), h: Math.abs(p.y - from.current.y) });
+  };
+  const up = () => {
+    if (!from.current) return;
+    from.current = null;
+    // A tap or a tiny drag is not a box.
+    setAdding((cur) => (cur && (cur.w ?? 0) > 0.03 && (cur.h ?? 0) > 0.03 ? cur : cur && { t: cur.t }));
   };
 
   const save = () => {
     if (!adding || !text.trim() || !onAdd) return;
-    onAdd({ t: adding.t, ...(adding.x !== undefined ? { x: adding.x, y: adding.y } : {}), text: text.trim() });
+    onAdd({ t: adding.t, ...(adding.w ? { x: adding.x, y: adding.y, w: adding.w, h: adding.h } : {}), text: text.trim() });
     setAdding(null);
     setText("");
   };
@@ -93,10 +111,10 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
     <div className="av">
       <div className="av-stage">
         <video ref={video} controls={!adding} playsInline preload="metadata" src={src} />
-        <div className={adding ? "av-layer placing" : "av-layer"} onClick={place}>
-          {shown.map((n) => n.x !== undefined && n.y !== undefined && <Arrow key={n.id} x={n.x} y={n.y} />)}
-          {adding && adding.x !== undefined && adding.y !== undefined && <Arrow x={adding.x} y={adding.y} />}
-          {adding && adding.x === undefined && <span className="av-hint">{t("Tap the spot you mean (optional)")}</span>}
+        <div className={adding ? "av-layer placing" : "av-layer"} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          {shown.map((n) => <Mark key={n.id} n={n} />)}
+          {adding && <Mark n={adding} />}
+          {adding && !adding.w && <span className="av-hint">{t("Drag on the video to draw a box (optional)")}</span>}
         </div>
         {shown.length > 0 && (
           <div className="av-caption">
@@ -148,9 +166,9 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAdding(null)}>
                 {t("Cancel")}
               </button>
-              {adding.x !== undefined && (
+              {!!adding.w && (
                 <button type="button" className="linkish small" onClick={() => setAdding({ t: adding.t })}>
-                  {t("Clear the arrow")}
+                  {t("Clear the box")}
                 </button>
               )}
             </div>
@@ -162,6 +180,13 @@ export default function AnnotatedVideo({ src, notes, onAdd, onRemove }: Props) {
         ))}
     </div>
   );
+}
+
+/** The box drawn for a note. Notes from before boxes existed have a single spot, shown with an arrow. */
+function Mark({ n }: { n: Pick<DraftNote, "x" | "y" | "w" | "h"> }) {
+  if (n.x === undefined || n.y === undefined) return null;
+  if (!n.w || !n.h) return n.w === 0 ? null : <Arrow x={n.x} y={n.y} />;
+  return <span className="av-box" style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, width: `${n.w * 100}%`, height: `${n.h * 100}%` }} />;
 }
 
 /** An arrow pointing at a spot, with a ring on it. It comes from whichever side has room. */

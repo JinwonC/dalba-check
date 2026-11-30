@@ -518,3 +518,5 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .av-add { display: grid; gap: 6px; width: 100%; border: 1px dashed var(--ink); border-radius: 8px; padding: 10px; background: var(--surface); }
 .vpick { flex-direction: column; align-items: flex-start; gap: 6px; }
 .vpick input { max-width: 100%; }
+.av-layer.placing { touch-action: none; user-select: none; -webkit-user-select: none; }
+.av-box { position: absolute; border: 3px solid var(--yellow); border-radius: 4px; box-shadow: 0 0 0 2px #141414, inset 0 0 0 2px #141414; background: rgba(242, 192, 41, 0.14); pointer-events: none; }

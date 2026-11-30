@@ -5,11 +5,11 @@ export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
   // feedback pinned to moments in a draft video
-  "Tap the spot you mean (optional)": "가리킬 위치를 영상 위에서 누르세요 (선택)",
+  "Drag on the video to draw a box (optional)": "영상 위를 드래그해서 네모를 그리세요 (선택)",
   "Feedback at {time}": "{time} 지점 피드백",
   "e.g. Zoom in on the product here": "예: Zoom in on the product here (영어로 작성)",
   "Add this note": "이 피드백 추가",
-  "Clear the arrow": "화살표 지우기",
+  "Clear the box": "네모 지우기",
   "Add feedback at this moment ({time})": "지금 지점({time})에 피드백 추가",
   "Overall comment (optional). The creator sees this with the {n} timed note(s).": "전체 코멘트 (선택). 시간별 피드백 {n}개와 함께 크리에이터에게 보입니다.",
   "Send back with {n} note(s)": "피드백 {n}개와 함께 수정 요청",
