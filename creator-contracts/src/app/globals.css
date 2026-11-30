@@ -563,3 +563,7 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .home-back { margin: 0 0 10px; font-size: 14px; }
 .home-back a { font-weight: 600; text-decoration: none; }
 .home-back a:hover { text-decoration: underline; }
+.home-group h2 .pill { margin-left: 6px; vertical-align: 2px; }
+.home-finished { background: #f4f2ea; }
+.home-finished .home-row a { background: transparent; }
+.home-finished .home-title { font-weight: 600; color: #4c4741; }

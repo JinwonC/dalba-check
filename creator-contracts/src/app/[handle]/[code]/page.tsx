@@ -8,7 +8,7 @@ import { isLive, longDate, money } from "@/lib/template";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "d'Alba · your work with us", referrer: "no-referrer", robots: { index: false, follow: false } };
 
-type Row = { d: Summary; todo: string | null; status: string };
+type Row = { d: Summary; todo: string | null; status: string; done?: boolean };
 
 /** What the creator has to do on a deal (if anything), and where it stands. */
 function rowOf(d: Summary): Row {
@@ -17,7 +17,7 @@ function rowOf(d: Summary): Row {
     if (d.change_requested_at) return { d, todo: null, status: "You asked for changes. Waiting for d'Alba to update it." };
     return { d, todo: inv ? "Add your payment details and confirm the invoice" : "Review and sign the agreement", status: "Waiting for you" };
   }
-  if (d.paid_at) return { d, todo: null, status: "Paid" };
+  if (d.paid_at) return { d, todo: null, status: `Paid ${longDate(d.paid_at.slice(0, 10))}`.trim(), done: true };
   if (d.payment_requested_at) return { d, todo: null, status: d.payment_expected ? `Payment in progress, expected ${longDate(d.payment_expected)}` : "Payment in progress" };
   if (inv) return { d, todo: null, status: "Invoice confirmed. Payment will be requested by d'Alba." };
   if (d.content_done_at) return { d, todo: null, status: "All content delivered. Payment will be requested by d'Alba." };
@@ -53,8 +53,11 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
     // Things to do first, then the most recent.
     .sort((a, b) => Number(!!b.todo) - Number(!!a.todo) || (b.d.sent_at ?? "").localeCompare(a.d.sent_at ?? ""));
   const todo = rows.filter((r) => r.todo).length;
+  // Paid work is finished: it moves to its own list at the bottom.
+  const finished = rows.filter((r) => r.done);
+  const active = rows.filter((r) => !r.done);
   const groups = new Map<string, Row[]>();
-  for (const r of rows) groups.set(r.d.campaign || "", [...(groups.get(r.d.campaign || "") ?? []), r]);
+  for (const r of active) groups.set(r.d.campaign || "", [...(groups.get(r.d.campaign || "") ?? []), r]);
   // Campaigns with something to do come first; work in no campaign goes last.
   const order = [...groups.keys()].sort((a, b) => Number(!a) - Number(!b) || Number(groups.get(b)!.some((r) => r.todo)) - Number(groups.get(a)!.some((r) => r.todo)) || a.localeCompare(b));
 
@@ -70,8 +73,12 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
             <dd>{todo}</dd>
           </div>
           <div>
-            <dt>Agreements and invoices</dt>
-            <dd>{rows.length}</dd>
+            <dt>In progress</dt>
+            <dd>{active.length}</dd>
+          </div>
+          <div>
+            <dt>Finished</dt>
+            <dd>{finished.length}</dd>
           </div>
         </dl>
       </header>
@@ -84,7 +91,9 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
 
       {order.map((name) => (
         <section key={name || "-"} className="card home-group">
-          <h2>{name || (order.length > 1 ? "Other work" : "Your work")}</h2>
+          <h2>
+            {name || (order.length > 1 ? "Other work" : "Your work")} <span className="pill pill-warn">In progress</span>
+          </h2>
           <ul className="home-list">
             {groups.get(name)!.map(({ d, todo: t, status }) => (
               <li key={d.id} className={t ? "home-row todo" : "home-row"}>
@@ -109,6 +118,36 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
           </ul>
         </section>
       ))}
+
+      {active.length === 0 && finished.length > 0 && (
+        <div className="card notice">
+          <p>Nothing in progress right now. New campaigns will appear here.</p>
+        </div>
+      )}
+
+      {finished.length > 0 && (
+        <section className="card home-group home-finished">
+          <h2>
+            Finished <span className="pill pill-neutral">{finished.length}</span>
+          </h2>
+          <ul className="home-list">
+            {finished.map(({ d, status }) => (
+              <li key={d.id} className="home-row">
+                <Link href={`/c/${linkToken(d)}?home=${creator.code}`}>
+                  <span className="home-title">
+                    {d.campaign ? `${d.campaign} · ` : ""}
+                    {d.fields.invoiceOnly ? "Invoice" : isLive(d.fields) ? "Livestream agreement" : "Video agreement"}
+                    {d.fields.product && !d.fields.invoiceOnly ? ` · ${d.fields.product}` : ""}
+                    <span className="muted"> · {money(d.fields.fee, d.fields.currency)}</span>
+                  </span>
+                  <span className="home-status">{status}</span>
+                  <span className="home-open">View →</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }
