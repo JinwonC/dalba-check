@@ -1,0 +1,8 @@
+{
+  "name": "dalba-tts-webhook",
+  "private": true,
+  "description": "TikTok Shop 웹훅 수신 Cloudflare Worker (빌드 단계 없음, wrangler가 그대로 배포)",
+  "scripts": {
+    "build": "echo \"no build step\""
+  }
+}
