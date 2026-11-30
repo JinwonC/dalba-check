@@ -4,6 +4,12 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  // creator home link
+  "Creator's home link": "크리에이터 홈 링크",
+  "Make a new home link for @{handle}? The current link stops working and you must send the new one.": "@{handle}의 홈 링크를 새로 만들까요? 지금 링크는 더 이상 열리지 않으며, 새 링크를 다시 보내야 합니다.",
+  "One link per creator. It lists every agreement and invoice with @{handle}, from any manager, so they never need another link.": "크리에이터당 링크 하나입니다. 담당 매니저와 상관없이 @{handle}의 모든 계약과 인보이스가 이 링크에 모여, 다른 링크가 필요 없습니다.",
+  "Replace this link": "링크 재발급",
+  "New link made. Send it to the creator.": "새 링크가 만들어졌습니다. 크리에이터에게 다시 보내주세요.",
   // one card per video, with versions
   "Video {n}": "영상 {n}",
   "Version {n}": "버전 {n}",

@@ -6,6 +6,7 @@ import { LangProvider } from "@/components/Lang";
 import { publishVideo, submitDraft, withdrawDraft, withdrawVideo } from "./actions";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import SignFlow from "./SignFlow";
+import { checkHome, homePath } from "@/lib/creators";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "d'Alba agreement", referrer: "no-referrer" };
@@ -14,9 +15,17 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <main className="creator">{children}</main>;
 }
 
-export default async function CreatorPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function CreatorPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ home?: string }> }) {
   const { token } = await params;
   const deal = await getDealByToken(token);
+  // Opened from the creator's home page: offer the way back. The code is checked, so a deal link alone never reveals the home link.
+  const sp = await searchParams;
+  const owner = deal && sp.home ? await checkHome(deal.fields.handle, sp.home) : null;
+  const back = owner ? (
+    <p className="home-back">
+      <a href={homePath(owner)}>← All my d&apos;Alba work</a>
+    </p>
+  ) : null;
 
   if (!deal || !deal.sent_at || deal.cancelled_at) {
     return (
@@ -36,6 +45,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
     const left = vp.total - vp.done;
     return (
       <Shell>
+        {back}
         <header className="hero">
           <p className="kicker">d&apos;Alba · {inv ? "creator invoice" : "creator agreement"}</p>
           <h1>@{deal.fields.handle}</h1>
@@ -111,6 +121,7 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
 
   return (
     <Shell>
+      {back}
       <header className="hero">
         <p className="kicker">d&apos;Alba · {inv ? "creator invoice" : "creator agreement"}</p>
         <h1>@{deal.fields.handle}</h1>

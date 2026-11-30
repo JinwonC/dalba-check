@@ -10,6 +10,7 @@ import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
 import { appendRequestRow, sheetConfigured } from "@/lib/sheets";
 import { removePrefix, writeBytes } from "@/lib/store";
+import { resetCreatorCode } from "@/lib/creators";
 import { defaultFields, joinNames, liveFee, type Clause, type Fields, type Item } from "@/lib/template";
 
 function cleanFields(input: Partial<Fields>): Fields {
@@ -475,6 +476,13 @@ export async function removeVideoLink(id: string, videoId: string): Promise<Vide
   revalidatePath("/");
   revalidatePath(`/deals/${id}`);
   return { ok: true };
+}
+
+/** Replace a creator's home link (for when it was sent to the wrong person). */
+export async function resetHomeLink(handle: string): Promise<void> {
+  const user = await requireUser();
+  const next = await resetCreatorCode(handle);
+  if (next) console.log(`creator home link replaced: @${next.handle} by ${user.name} <${user.email}>`);
 }
 
 /** Put one or several deals in a campaign (or take them out with an empty name). Allowed at any stage. */

@@ -548,3 +548,18 @@ input, select, textarea { border-color: #cfcdc3; border-radius: var(--radius); }
 .vcards, .vcard, .vform, .vversion, .av, .vplayer { grid-template-columns: minmax(0, 1fr); }
 .vcard, .vgroup { min-width: 0; max-width: 100%; }
 .vpick input { width: 100%; }
+
+/* Creator home: every agreement and invoice with one creator */
+.home-group h2 { margin-bottom: 10px; }
+.home-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.home-row a { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--surface); }
+.home-row a:hover { border-color: var(--ink); }
+.home-row.todo a { border: 2px solid var(--ink); background: var(--yellow-wash); }
+.home-title { font-weight: 700; grid-column: 1; overflow-wrap: anywhere; }
+.home-todo, .home-status { grid-column: 1; font-size: 14px; overflow-wrap: anywhere; }
+.home-todo b { background: var(--yellow); border-radius: 4px; padding: 0 6px; margin-right: 4px; font-size: 12px; }
+.home-status { color: var(--muted); }
+.home-open { grid-column: 2; grid-row: 1 / span 3; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.home-back { margin: 0 0 10px; font-size: 14px; }
+.home-back a { font-weight: 600; text-decoration: none; }
+.home-back a:hover { text-decoration: underline; }

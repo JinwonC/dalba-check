@@ -17,6 +17,8 @@ import PaymentRequest from "@/components/PaymentRequest";
 import StampRequest from "@/components/StampRequest";
 import DriveSave from "@/components/DriveSave";
 import CampaignEdit from "@/components/CampaignEdit";
+import HomeLink from "@/components/HomeLink";
+import { ensureCreator, homePath } from "@/lib/creators";
 import ClauseChanges from "@/components/ClauseChanges";
 import DeleteDeal from "@/components/DeleteDeal";
 import { addVideoLink, reviewDraftAction, cancelDeal, clearPaymentRequest, markContentDone, markPaid, markStamped, reassignToMe, removeVideoLink, undoContentDone, undoStamped } from "../actions";
@@ -92,6 +94,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const overdue = transferOverdue(deal);
   const billing = billingOf(deal);
   const link = `${base}/c/${linkToken(deal)}`;
+  const creator = await ensureCreator(f.handle);
+  const home = creator ? `${base}${homePath(creator)}` : "";
   const cancelled = !!deal.cancelled_at;
   const signed = !!deal.signed_at;
   const custom = deal.clauses.filter((x) => clauseState(x) !== "standard");
@@ -127,6 +131,13 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span>
         </div>
       </div>
+
+      {home && !cancelled && deal.sent_at && (
+        <section className="card">
+          <h2>{t("Creator's home link")}</h2>
+          <HomeLink url={home} handle={f.handle} />
+        </section>
+      )}
 
       {(custom.length > 0 || removed.length > 0) && (
         <div className="alert alert-info">
