@@ -93,6 +93,9 @@ async function seen(id) {
 }
 
 async function forward(env, evt, verified) {
+  // 슬랙 없이도 Cloudflare 대시보드 > Worker > Logs 에서 수신 여부 확인 가능 (비공개 로그)
+  console.log(JSON.stringify({ type: evt.type, verified,
+    order_id: (evt.data || {}).order_id || null, id: evt.tts_notification_id || null }));
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (skip.includes(String(evt.type))) return;
   if (await seen(evt.tts_notification_id)) return;
