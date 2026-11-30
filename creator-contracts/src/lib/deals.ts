@@ -23,31 +23,98 @@ export type Stamps = {
   change_requested_at: string | null;
 };
 
-// ---- Video links -------------------------------------------------------------
-// After signing, the creator pastes the link of each posted video so we can see
-// how many of the contracted videos are still to come. No approval step.
+// ---- Drafts and posted videos ---------------------------------------------------
+// After signing, the creator sends a draft of each video. The manager approves
+// it or asks for changes. Once approved, the creator posts the video and gives
+// us its link and Spark code. A manager can also record a posted link directly.
 
-export type Video = { id: string; item: number; url: string; at: string; by: string };
-export type VideoGroup = { item: number; product: string; count: number; videos: Video[] };
+export type Draft = {
+  id: string;
+  item: number;
+  url: string;
+  note?: string;
+  at: string;
+  status: "pending" | "approved" | "changes";
+  feedback?: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
+};
+export type Video = { id: string; item: number; url: string; at: string; by: string; spark?: string; draft?: string };
+export type VideoGroup = { item: number; product: string; count: number; videos: Video[]; drafts: Draft[]; open: number };
+type WithVideos = { fields: Fields; videos?: Video[]; drafts?: Draft[] };
 
-export function videoGroups(d: { fields: Fields; videos?: Video[] }): VideoGroup[] {
-  const all = Array.isArray(d.videos) ? d.videos : [];
-  return itemsOf(d.fields).map((it, i) => ({ item: i, product: it.product, count: it.count, videos: all.filter((v) => v.item === i) }));
+const newId = () => crypto.randomBytes(6).toString("base64url");
+
+/** Approved drafts whose video is not posted yet. */
+export function readyDrafts(g: Pick<VideoGroup, "drafts" | "videos">): Draft[] {
+  return g.drafts.filter((d) => d.status === "approved" && !g.videos.some((v) => v.draft === d.id));
 }
 
-export function videoProgress(d: { fields: Fields; videos?: Video[] }): { done: number; total: number } {
+export function videoGroups(d: WithVideos): VideoGroup[] {
+  const videos = Array.isArray(d.videos) ? d.videos : [];
+  const drafts = Array.isArray(d.drafts) ? d.drafts : [];
+  return itemsOf(d.fields).map((it, i) => {
+    const g = { item: i, product: it.product, count: it.count, videos: videos.filter((v) => v.item === i), drafts: drafts.filter((x) => x.item === i) };
+    const busy = g.videos.length + g.drafts.filter((x) => x.status === "pending").length + readyDrafts(g).length;
+    // How many more drafts this product can take.
+    return { ...g, open: Math.max(0, g.count - busy) };
+  });
+}
+
+export type VideoProgress = { done: number; total: number; pending: number; ready: number };
+
+export function videoProgress(d: WithVideos): VideoProgress {
   const groups = videoGroups(d);
-  return { done: groups.reduce((n, g) => n + Math.min(g.videos.length, g.count), 0), total: groups.reduce((n, g) => n + g.count, 0) };
+  return {
+    done: groups.reduce((n, g) => n + Math.min(g.videos.length, g.count), 0),
+    total: groups.reduce((n, g) => n + g.count, 0),
+    pending: groups.reduce((n, g) => n + g.drafts.filter((x) => x.status === "pending").length, 0),
+    ready: groups.reduce((n, g) => n + readyDrafts(g).length, 0),
+  };
 }
 
-/** Add a posted-video link to a deal document (mutates). Returns an error message or null. */
-export function addVideo(d: Deal, item: number, url: string, by: string): string | null {
+// The functions below mutate a deal document and return an error message or null.
+
+export function addDraft(d: Deal, item: number, url: string, note: string): string | null {
+  const group = videoGroups(d).find((g) => g.item === item);
+  if (!group) return "Product not found.";
+  if (group.open <= 0) return "Every video for this product already has a draft in review, approved or posted.";
+  if ((d.drafts ?? []).some((x) => x.url === url && x.status !== "changes")) return "This draft link was already submitted.";
+  d.drafts = [...(d.drafts ?? []), { id: newId(), item, url, ...(note ? { note } : {}), at: now(), status: "pending" }];
+  return null;
+}
+
+export function reviewDraft(d: Deal, draftId: string, approve: boolean, feedback: string, by: string): string | null {
+  const draft = (d.drafts ?? []).find((x) => x.id === draftId);
+  if (!draft) return "Draft not found.";
+  if ((d.videos ?? []).some((v) => v.draft === draftId)) return "This video is already posted.";
+  draft.status = approve ? "approved" : "changes";
+  draft.feedback = approve ? undefined : feedback;
+  draft.reviewed_at = now();
+  draft.reviewed_by = by;
+  return null;
+}
+
+/** The creator posted an approved draft: record the video link and its Spark code. */
+export function publishDraft(d: Deal, draftId: string, url: string, spark: string, by: string): string | null {
+  const draft = (d.drafts ?? []).find((x) => x.id === draftId);
+  if (!draft) return "Draft not found.";
+  if (draft.status !== "approved") return "This draft is not approved yet.";
+  const all = Array.isArray(d.videos) ? d.videos : [];
+  if (all.some((v) => v.draft === draftId)) return "This video is already posted.";
+  if (all.some((v) => v.url === url)) return "This link was already submitted.";
+  d.videos = [...all, { id: newId(), item: draft.item, url, at: now(), by, spark, draft: draftId }];
+  return null;
+}
+
+/** A posted-video link recorded without a draft (manager only). */
+export function addVideo(d: Deal, item: number, url: string, by: string, spark = ""): string | null {
   const group = videoGroups(d).find((g) => g.item === item);
   if (!group) return "Product not found.";
   if (group.videos.length >= group.count) return "All videos for this product are already submitted.";
   const all = Array.isArray(d.videos) ? d.videos : [];
   if (all.some((v) => v.url === url)) return "This link was already submitted.";
-  d.videos = [...all, { id: crypto.randomBytes(6).toString("base64url"), item, url, at: now(), by }];
+  d.videos = [...all, { id: newId(), item, url, at: now(), by, ...(spark ? { spark } : {}) }];
   return null;
 }
 
@@ -72,6 +139,7 @@ export type Deal = Stamps & {
   change_request: string | null;
   stamped_pdf_name: string | null;
   videos?: Video[];
+  drafts?: Draft[];
   events: DealEvent[];
 };
 
@@ -83,7 +151,7 @@ export type Summary = Stamps & {
   manager_email?: string;
   fields: Fields;
   custom: number;
-  vp: { done: number; total: number };
+  vp: VideoProgress;
 };
 
 const ID = /^[A-Za-z0-9_-]{16}$/;
@@ -93,10 +161,12 @@ export const stampedKey = (id: string) => `stamped/${id}.pdf`;
 export const now = () => new Date().toISOString();
 export const linkToken = (d: { id: string; secret: string }) => `${d.id}.${d.secret}`;
 
+export const NO_VIDEOS: VideoProgress = { done: 0, total: 0, pending: 0, ready: 0 };
+
 function summarize(d: Deal): Summary {
-  const { clauses, billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos, ...rest } = d;
-  void billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos;
-  return { ...rest, custom: d.fields.invoiceOnly ? 0 : customCount(clauses, d.fields.kind), vp: d.fields.invoiceOnly ? { done: 0, total: 0 } : videoProgress(d) };
+  const { clauses, billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos, drafts, ...rest } = d;
+  void billing_enc, signature, invoice_number, change_request, stamped_pdf_name, events, videos, drafts;
+  return { ...rest, custom: d.fields.invoiceOnly ? 0 : customCount(clauses, d.fields.kind), vp: d.fields.invoiceOnly ? NO_VIDEOS : videoProgress(d) };
 }
 
 // Dashboard cache, per server instance: a deal is re-read only when the
@@ -273,7 +343,7 @@ export function transferOverdue(d: Stamps): boolean {
 /** Who has to move next, and what they have to do. */
 export type Next = { owner: "you" | "creator" | "finance" | "none"; text: string; vars?: Record<string, number> };
 
-export function nextAction(d: Stamps, vp?: { done: number; total: number }): Next {
+export function nextAction(d: Stamps, vp?: Partial<VideoProgress> & { done: number; total: number }): Next {
   switch (stageOf(d)) {
     case "draft":
       return { owner: "you", text: "Finish the terms and create the link" };
@@ -286,6 +356,8 @@ export function nextAction(d: Stamps, vp?: { done: number; total: number }): Nex
         ? { owner: "finance", text: "Stamp requested. Mark it received when the stamped copy is in the folder" }
         : { owner: "you", text: "Request the company stamp" };
     case "content":
+      if (vp?.pending) return { owner: "you", text: "Review {n} draft(s)", vars: { n: vp.pending } };
+      if (vp?.ready) return { owner: "creator", text: "Draft approved. Waiting for {n} video(s) to be posted", vars: { n: vp.ready } };
       if (vp && vp.total > 0 && vp.done >= vp.total) return { owner: "you", text: "All video links are in. Mark content complete" };
       if (vp && vp.total > 0) return { owner: "creator", text: "Posting videos: {a} of {b} links in, {n} left", vars: { a: vp.done, b: vp.total, n: vp.total - vp.done } };
       return { owner: "creator", text: "Delivering content. Mark complete when done" };

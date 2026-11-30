@@ -2,10 +2,10 @@
 
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { notifySigned } from "@/lib/notify";
+import { notifyDraft, notifySigned } from "@/lib/notify";
 import { revalidatePath } from "next/cache";
 import { encryptJson, sha256 } from "@/lib/crypto";
-import { addVideo, getDealByToken, updateDeal } from "@/lib/deals";
+import { addDraft, getDealByToken, publishDraft, updateDeal } from "@/lib/deals";
 import { cleanUrl } from "@/lib/url-check";
 import { EMPTY_BILLING, canonicalDocument, type Billing, type Signature } from "@/lib/template";
 
@@ -90,13 +90,60 @@ export async function requestChanges(token: string, message: string): Promise<Cr
 }
 
 /** Creator pastes the link of a video they have posted. */
-export async function submitVideo(token: string, item: number, rawUrl: string): Promise<CreatorResult> {
+const short = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+
+/** Creator sends a draft of one video for review. */
+export async function submitDraft(token: string, item: number, rawUrl: string, rawNote: string): Promise<CreatorResult> {
+  const deal = await getDealByToken(token);
+  if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
+  const url = cleanUrl(rawUrl);
+  if (!url) return { error: "Paste the full link to your draft, starting with https://" };
+  const res = await updateDeal(deal.id, "creator", (d) => {
+    if (d.content_done_at) return { error: "The content is already confirmed. Contact your d'Alba manager." };
+    const problem = addDraft(d, item, url, short(rawNote, 500));
+    return problem ? { error: problem } : { event: "draft_submitted", detail: url };
+  });
+  if ("error" in res) return res;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") || h.get("host") || "";
+  const saved = res.deal;
+  after(async () => {
+    try {
+      await notifyDraft({ to: saved.manager_email ?? "", manager: saved.manager, handle: saved.fields.handle, draftUrl: url, dealUrl: `https://${host}/deals/${saved.id}` });
+    } catch (e) {
+      console.error("draft notification failed", e);
+    }
+  });
+  revalidatePath(`/c/${token}`);
+  return { ok: true };
+}
+
+/** Creator takes back a draft that has not been reviewed yet. */
+export async function withdrawDraft(token: string, draftId: string): Promise<CreatorResult> {
+  const deal = await getDealByToken(token);
+  if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
+  const res = await updateDeal(deal.id, "creator", (d) => {
+    const hit = (d.drafts ?? []).find((x) => x.id === draftId);
+    if (!hit) return { error: "Draft not found." };
+    if (hit.status !== "pending") return { error: "This draft was already reviewed." };
+    d.drafts = (d.drafts ?? []).filter((x) => x.id !== draftId);
+    return { event: "draft_withdrawn", detail: hit.url };
+  });
+  if ("error" in res) return res;
+  revalidatePath(`/c/${token}`);
+  return { ok: true };
+}
+
+/** Creator posted an approved draft: the video link and its Spark code. */
+export async function publishVideo(token: string, draftId: string, rawUrl: string, rawSpark: string): Promise<CreatorResult> {
   const deal = await getDealByToken(token);
   if (!deal || !deal.signed_at || deal.cancelled_at) return { error: "This link is not active." };
   const url = cleanUrl(rawUrl);
   if (!url) return { error: "Paste the full link to your posted video, starting with https://" };
+  const spark = short(rawSpark, 300);
+  if (!spark) return { error: "Enter the Spark code for this video." };
   const res = await updateDeal(deal.id, "creator", (d) => {
-    const problem = addVideo(d, item, url, "creator");
+    const problem = publishDraft(d, draftId, url, spark, "creator");
     return problem ? { error: problem } : { event: "video_added", detail: url };
   });
   if ("error" in res) return res;

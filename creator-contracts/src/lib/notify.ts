@@ -47,3 +47,13 @@ export async function notifySigned(opts: { to: string; manager: string; handle: 
 <p><a href="${esc(opts.dealUrl)}">${esc(opts.dealUrl)}</a></p>`;
   await sendToManager(opts.to, subject, html);
 }
+
+export async function notifyDraft(opts: { to: string; manager: string; handle: string; draftUrl: string; dealUrl: string }): Promise<void> {
+  if (!opts.to) return;
+  const subject = `[d'Alba] @${opts.handle} 드래프트 검토 요청 / draft to review`;
+  const html = `<p>${esc(opts.manager)}님,</p>
+<p><b>@${esc(opts.handle)}</b> 님이 영상 드래프트를 올렸습니다. 확인 후 승인하거나 수정 요청을 남겨주세요.<br>드래프트: <a href="${esc(opts.draftUrl)}">${esc(opts.draftUrl)}</a></p>
+<p><b>@${esc(opts.handle)}</b> sent a video draft. Approve it or ask for changes.</p>
+<p><a href="${esc(opts.dealUrl)}">${esc(opts.dealUrl)}</a></p>`;
+  await sendToManager(opts.to, subject, html);
+}

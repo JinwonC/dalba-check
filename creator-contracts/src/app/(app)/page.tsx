@@ -253,6 +253,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                         <div className="small muted nowrap">
                           {t("Videos {a}/{b}", { a: d.vp.done, b: d.vp.total })}
                           {d.vp.total - d.vp.done > 0 ? ` · ${t("{n} left", { n: d.vp.total - d.vp.done })}` : ""}
+                          {d.vp.pending > 0 && <span className="need" style={{ marginLeft: 6 }}>{t("{n} draft(s) to review", { n: d.vp.pending })}</span>}
                         </div>
                       )}
                     </td>

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
-import { destroyDeal, getDeal, addVideo, createDeal, now, stampedKey, updateDeal, type Deal } from "@/lib/deals";
+import { destroyDeal, getDeal, addVideo, createDeal, now, reviewDraft, stampedKey, updateDeal, type Deal } from "@/lib/deals";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
@@ -411,14 +411,30 @@ export async function uploadStamped(id: string, _prev: UploadResult | null, form
 type VideoResult = { error: string } | { ok: true };
 
 /** Record a posted-video link on the creator's behalf (for links sent outside the site). */
-export async function addVideoLink(id: string, item: number, rawUrl: string): Promise<VideoResult> {
+/** Approve a creator's draft, or send it back with feedback. */
+export async function reviewDraftAction(id: string, draftId: string, approve: boolean, rawFeedback: string): Promise<VideoResult> {
+  const user = await requireUser();
+  const { t } = await getT();
+  const feedback = String(rawFeedback || "").trim().slice(0, 2000);
+  if (!approve && !feedback) return { error: t("Write what the creator should change.") };
+  const res = await updateDeal(id, user.name, (d) => {
+    const problem = reviewDraft(d, draftId, approve, feedback, user.name);
+    return problem ? { error: problem } : { event: approve ? "draft_approved" : "draft_changes", detail: approve ? undefined : feedback.slice(0, 200) };
+  });
+  if ("error" in res) return { error: t(res.error) };
+  revalidatePath("/");
+  revalidatePath(`/deals/${id}`);
+  return { ok: true };
+}
+
+export async function addVideoLink(id: string, item: number, rawUrl: string, rawSpark = ""): Promise<VideoResult> {
   const user = await requireUser();
   const { t } = await getT();
   const url = cleanUrl(rawUrl);
   if (!url) return { error: t("Enter a full link starting with https://") };
   const res = await updateDeal(id, user.name, (d) => {
     if (!d.signed_at) return { error: "The creator has not signed yet." };
-    const problem = addVideo(d, item, url, user.name);
+    const problem = addVideo(d, item, url, user.name, String(rawSpark || "").trim().slice(0, 300));
     return problem ? { error: problem } : { event: "video_added", detail: url };
   });
   if ("error" in res) return { error: t(res.error) };

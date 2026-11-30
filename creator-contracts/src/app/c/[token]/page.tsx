@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { billingOf, getDealByToken, updateDeal, videoGroups, videoProgress } from "@/lib/deals";
 import { isInvoiceOnly, isLive, longDate } from "@/lib/template";
-import VideoLinks from "@/components/VideoLinks";
-import { submitVideo, withdrawVideo } from "./actions";
+import VideoFlow from "@/components/VideoFlow";
+import { LangProvider } from "@/components/Lang";
+import { publishVideo, submitDraft, withdrawDraft, withdrawVideo } from "./actions";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import SignFlow from "./SignFlow";
 
@@ -43,11 +44,11 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
               ? "Your invoice is confirmed and on file. There is nothing else you need to send here."
               : isLive(deal.fields)
               ? "Your agreement is signed and your invoice is on file. There is nothing else you need to send here. Confirm each livestream session with your d'Alba manager at least 24 hours ahead."
-              : "Your agreement is signed and your invoice is on file. Each time you post a video for this campaign, paste its link below so we can keep track. Keep this page's link."}
+              : "Your agreement is signed and your invoice is on file. For each video: send us a draft below, wait for our approval, then post it and send its link and Spark code here. Keep this page's link."}
           </p>
           <dl className="hero-stats" hidden={inv || isLive(deal.fields)}>
             <div>
-              <dt>Videos submitted</dt>
+              <dt>Videos posted</dt>
               <dd>
                 {vp.done} / {vp.total}
               </dd>
@@ -57,6 +58,10 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
               <dd>{left}</dd>
             </div>
             <div>
+              <dt>Drafts in review</dt>
+              <dd>{vp.pending}</dd>
+            </div>
+            <div>
               <dt>Post by</dt>
               <dd className="hero-date">{longDate(deal.fields.endDate)}</dd>
             </div>
@@ -64,22 +69,18 @@ export default async function CreatorPage({ params }: { params: Promise<{ token:
         </header>
         <section className="card" hidden={inv || isLive(deal.fields)}>
           <h2>Your videos</h2>
-          <VideoLinks
-            groups={videoGroups(deal)}
-            onAdd={submitVideo.bind(null, token)}
-            onRemove={withdrawVideo.bind(null, token)}
-            labels={{
-              submitted: "{a} of {b} submitted",
-              remaining: "{n} left",
-              allIn: "All in",
-              placeholder: "Paste the link to your posted video",
-              add: "Submit link",
-              adding: "Sending…",
-              remove: "Remove",
-              confirmRemove: "Remove this link?",
-              none: "No links yet.",
-            }}
-          />
+          <LangProvider lang="en">
+            <VideoFlow
+              groups={videoGroups(deal)}
+              role="creator"
+              actions={{
+                submitDraft: submitDraft.bind(null, token),
+                withdrawDraft: withdrawDraft.bind(null, token),
+                publish: publishVideo.bind(null, token),
+                removeVideo: deal.content_done_at ? undefined : withdrawVideo.bind(null, token),
+              }}
+            />
+          </LangProvider>
         </section>
         <details className="card">
           <summary>

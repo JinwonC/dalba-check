@@ -6,8 +6,8 @@ import CopyLink from "@/components/CopyLink";
 import StampUpload from "@/components/StampUpload";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import Stepper from "@/components/Stepper";
-import { STAGE_LABEL, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
-import VideoLinks from "@/components/VideoLinks";
+import { NO_VIDEOS, STAGE_LABEL, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
+import VideoFlow from "@/components/VideoFlow";
 import { EMPTY_BILLING, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate, fmtWhen, type Lang, type T } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
@@ -18,7 +18,7 @@ import StampRequest from "@/components/StampRequest";
 import DriveSave from "@/components/DriveSave";
 import ClauseChanges from "@/components/ClauseChanges";
 import DeleteDeal from "@/components/DeleteDeal";
-import { addVideoLink, cancelDeal, clearPaymentRequest, markContentDone, markPaid, markStamped, reassignToMe, removeVideoLink, undoContentDone, undoStamped } from "../actions";
+import { addVideoLink, reviewDraftAction, cancelDeal, clearPaymentRequest, markContentDone, markPaid, markStamped, reassignToMe, removeVideoLink, undoContentDone, undoStamped } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +44,10 @@ const EVENT_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
   reassigned: "Manager changed",
   video_added: "Video link added",
+  draft_submitted: "Creator sent a draft",
+  draft_withdrawn: "Creator took a draft back",
+  draft_approved: "Draft approved",
+  draft_changes: "Changes requested on a draft",
   sheet_row_added: "Added to the work-request sheet",
   drive_uploaded: "Signed PDF saved to Google Drive",
   video_removed: "Video link removed",
@@ -81,7 +85,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const f = deal.fields;
   const stage = stageOf(deal);
   const inv = f.invoiceOnly === true;
-  const vp = deal.fields.invoiceOnly ? { done: 0, total: 0 } : videoProgress(deal);
+  const vp = deal.fields.invoiceOnly ? NO_VIDEOS : videoProgress(deal);
   const next = nextAction(deal, vp);
   const overdue = transferOverdue(deal);
   const billing = billingOf(deal);
@@ -306,22 +310,15 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           </h2>
           {signed ? (
             <>
-              <p className="hint">{t("The creator pastes each posted video's link on their page (the same link they signed with). You can also add a link they sent you directly.")}</p>
+              <p className="hint">{t("On their page (the same link they signed with) the creator sends a draft of each video. Approve it or ask for changes here. After approval they post it and send the link and Spark code.")}</p>
               <CopyLink url={link} />
-              <VideoLinks
+              <VideoFlow
                 groups={videoGroups(deal)}
-                onAdd={addVideoLink.bind(null, id)}
-                onRemove={removeVideoLink.bind(null, id)}
-                labels={{
-                  submitted: t("{a} of {b} submitted"),
-                  remaining: t("{n} left"),
-                  allIn: t("All in"),
-                  placeholder: t("Paste a posted video link"),
-                  add: t("Add link"),
-                  adding: t("Saving…"),
-                  remove: t("Remove"),
-                  confirmRemove: t("Remove this link?"),
-                  none: t("No links yet."),
+                role="manager"
+                actions={{
+                  review: reviewDraftAction.bind(null, id),
+                  addVideo: addVideoLink.bind(null, id),
+                  removeVideo: removeVideoLink.bind(null, id),
                 }}
               />
             </>
@@ -381,7 +378,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               <span className="muted small">{when(e.at)}</span>
               <span>
                 {t(EVENT_LABEL[e.type] ?? e.type)}
-                {e.detail && (e.type === "video_added" || e.type === "video_removed") && <span className="muted small"> · {e.detail}</span>}
+                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_")) && <span className="muted small"> · {e.detail}</span>}
                 <span className="muted small"> · {e.actor}</span>
               </span>
             </li>

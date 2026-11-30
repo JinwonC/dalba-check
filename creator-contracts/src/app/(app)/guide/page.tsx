@@ -38,10 +38,12 @@ const STEPS: StepDef[] = [
     n: "3",
     title: "Content",
     acts: [
-      { who: "creator", text: "Each time they post, they paste the video link on the same link they signed with." },
+      { who: "creator", text: "Sends a draft link of each video on the same link they signed with." },
+      { who: "me", text: "Open the draft, then “Approve draft” or “Request changes” with feedback." },
+      { who: "creator", text: "After approval, posts the video and sends its link and Spark code." },
       { who: "me", text: "When every video is in, click “Content complete”." },
     ],
-    auto: ["Shows progress such as “3 of 10 submitted, 7 left”.", "You can add links the creator sent you directly."],
+    auto: ["You get an email when a draft comes in, and the list shows “drafts to review”.", "Shows progress such as “3 of 10 posted”.", "You can record a posted link the creator sent you directly."],
   },
   {
     n: "4",
