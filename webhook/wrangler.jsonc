@@ -1,0 +1,16 @@
+// Cloudflare Workers Builds 배포 설정 (Root directory: webhook)
+// 비밀값(TTS_APP_SECRET, SLACK_WEBHOOK_URL)은 여기 넣지 않는다 — 대시보드 Secrets에 등록.
+{
+  "name": "dalba-tts-webhook",
+  "main": "tts_webhook_worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    "TTS_APP_KEY": "6jd7l2nu36rd4",
+    // 첫 실제 알림으로 서명 확인 전까지 "log", 확인되면 "enforce"
+    "VERIFY_MODE": "log",
+    // 슬랙으로 안 보낼 타입 (1=주문 상태 변경은 양이 많아 기본 제외)
+    "SKIP_TYPES": "1"
+  }
+}
