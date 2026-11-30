@@ -22,6 +22,13 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 
 기타 자동 실행: `video_refresh_weekly.yml`(토 13:00 UTC, 전체 영상성과데이터 165일 갱신), `listing_index.yml`(5분마다, 크리에이터 중복체크 인덱스), `de_cruva_sync.yml`(DE, CRUVA_API_KEY 시크릿 등록 대기).
 
+## TikTok 웹훅 → 슬랙 알림 (`webhook/`, Cloudflare Worker)
+- 주소: `https://dalba-tts-webhook.misojinwon.workers.dev` (점검: `/health` — 설정 유무만 표시)
+- 배포: Cloudflare Workers Builds가 **이 브랜치의 `webhook/` 폴더**를 자동 배포 (푸시하면 반영). 설정은 `webhook/wrangler.jsonc`.
+- 비밀값(`TTS_APP_SECRET`, `SLACK_WEBHOOK_URL`)은 **Cloudflare 대시보드 Secrets에만** 있음. 코드·저장소에 넣지 마라.
+- TikTok Partner Center > Manage Webhook 구독: 2(Reverse), 6(Deauth), 7(Auth Expire), 11(Cancellation), 12(Return). 1(주문 상태)은 양이 많아 끔(`SKIP_TYPES`).
+- 서명: HMAC-SHA256(app_secret, app_key + body) = `Authorization` 헤더. 현재 `VERIFY_MODE=log`(불일치 시 ⚠️ 표시 후 전달). **첫 실제 알림이 ⚠️ 없이 오면 `enforce`로 바꿀 것.**
+
 ## 반드시 지킬 규칙 (모두 실제 사고에서 나온 것)
 1. **행 위치 보존**: 영상 탭(pickdi video list, 전체 영상성과데이터)은 재정렬하지 않는다. 기존 행은 제자리 갱신, 신규는 맨 아래에만 추가. API가 주지 않는 수동 열(평가, 메모 등)은 보존한다.
 2. **최근 4일 재조회**: SKU·광고는 LA 새벽 기준 전날 데이터가 아직 비어 있을 수 있다. 빈 응답인 날은 기존 데이터를 지우지 않는다.
