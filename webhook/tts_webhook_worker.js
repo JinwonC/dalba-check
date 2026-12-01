@@ -158,10 +158,13 @@ function buildBasic(evt, verified) {
   const type = Number(evt.type);
   const d = evt.data || {};
   const lines = [`*[TikTok Shop US] ${TYPE_NAMES[type] || "type " + type}* ${statusOf(d)}`];
-  for (const f of SHOW_FIELDS) {
+  // 반품·취소는 정해진 필드만, 그 외(CS·재고·상품 등)는 받은 필드를 모두 표시
+  const fields = (type === 11 || type === 12 || type === 2) ? SHOW_FIELDS : Object.keys(d);
+  for (const f of fields) {
     if (d[f] === undefined || d[f] === null || d[f] === "") continue;
-    const val = /time$/.test(f) ? fmtTime(d[f]) : String(d[f]);
-    lines.push(`• ${f}: \`${val.slice(0, 200)}\``);
+    const raw = typeof d[f] === "object" ? JSON.stringify(d[f]) : String(d[f]);
+    const val = /time$/.test(f) ? fmtTime(d[f]) : raw;
+    lines.push(`• ${f}: \`${val.slice(0, 300)}\``);
   }
   if (evt.timestamp) lines.push(`• 발생: ${fmtTime(evt.timestamp)}`);
   if (!verified) lines.push("⚠️ 서명 불일치 — 테스트 모드라 전달됨 (VERIFY_MODE=log)");
