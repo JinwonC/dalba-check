@@ -11,6 +11,7 @@
  *      TTS_APP_SECRET     앱 시크릿
  *      SLACK_WEBHOOK_URL  슬랙 Incoming Webhook 주소
  *      TTS_REFRESH_TOKEN  샵 refresh token (없으면 주문 상세 없이 기본 알림만)
+ *      SLACK_CS_WEBHOOK_URL (선택) 고객 CS 메시지만 따로 받을 슬랙 채널 주소
  *    wrangler.jsonc vars: TTS_APP_KEY, TTS_SHOP_CIPHER, VERIFY_MODE, SKIP_TYPES, SKIP_STATUSES
  */
 
@@ -199,7 +200,57 @@ function buildRich(evt, verified, order, path) {
   return lines.join("\n");
 }
 
+// ───────── 고객 CS 메시지 (웹훅 14) ─────────
+// 페이로드에 메시지 본문(content)·보낸 사람(sender.role)·유형(type)이 들어있어 별도 API 없이 표시 가능
+const CS_SEND_ROLES = ["BUYER"]; // 고객이 보낸 메시지만 슬랙으로 (시스템·로봇·상담원 메시지 제외)
+
+function parseContent(c) {
+  if (c && typeof c === "object") return c;
+  try { return JSON.parse(c); } catch { return { content: String(c || "") }; }
+}
+
+function csSummary(d) {
+  const c = parseContent(d.content);
+  const type = String(d.type || "").toUpperCase();
+  if (type === "TEXT" || typeof c.content === "string" && c.content) return c.content || "";
+  if (type === "IMAGE") return `[사진] ${c.url || ""}`.trim();
+  if (type === "VIDEO") return `[동영상] ${c.url || ""}`.trim();
+  if (type === "ORDER_CARD") return `[주문 첨부] ${c.order_id || ""}`.trim();
+  if (type === "PRODUCT_CARD") return `[상품 첨부] ${c.product_name || c.product_id || ""}`.trim();
+  if (type === "LOGISTICS_ORDER_CARD") return `[배송 정보 첨부] ${c.order_id || ""}`.trim();
+  return `[${type || "메시지"}] ${JSON.stringify(c).slice(0, 200)}`;
+}
+
+function csShouldSend(d) {
+  const role = String((d.sender || {}).role || "").toUpperCase();
+  if (d.is_visible === false) return false;
+  return CS_SEND_ROLES.includes(role);
+}
+
+async function buildCsText(env, evt) {
+  const d = evt.data || {};
+  const c = parseContent(d.content);
+  const text = csSummary(d).replace(/\n{3,}/g, "\n\n").slice(0, 1500);
+  const lines = ["*💬 [TikTok Shop US] 고객 CS 메시지*", ">" + text.split("\n").join("\n>")];
+  // 주문 카드가 첨부되면 주문 상품도 표시 (TTS_REFRESH_TOKEN 있을 때)
+  if (c.order_id && env.TTS_REFRESH_TOKEN && env.TTS_SHOP_CIPHER) {
+    try {
+      const o = await orderDetail(env, String(c.order_id));
+      if (o) {
+        const names = [...new Set((o.line_items || []).map((li) =>
+          String(li.product_name || "").replace(/^(\[[^\]]*\]\s*)+/, "").slice(0, 60)))];
+        lines.push(`• 주문: \`${o.id}\` · ${o.status} · ${names.join(" / ")}`);
+      }
+    } catch (e) { console.log("cs order err", e.message); }
+  }
+  const when = d.create_time || evt.timestamp;
+  lines.push(`• ${when ? fmtTime(when) + " · " : ""}대화 \`${d.conversation_id}\``);
+  lines.push("→ Seller Center > 고객 서비스(Customer Service)에서 답장");
+  return lines.join("\n");
+}
+
 async function buildText(env, evt, verified) {
+  if (Number(evt.type) === 14) return buildCsText(env, evt);
   const orderId = (evt.data || {}).order_id;
   if (!orderId || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return buildBasic(evt, verified);
   try {
@@ -235,13 +286,17 @@ async function forward(env, evt, verified) {
   const d = evt.data || {};
   const st = d.cancel_status || d.cancellation_status || d.return_status;
   if (st && skipSt.includes(st)) return "skipped_status";
+  if (Number(evt.type) === 14 && !csShouldSend(evt.data || {})) return "skipped_cs_non_buyer";
   if (await seen(evt.tts_notification_id)) return "duplicate";
   if (!env.SLACK_WEBHOOK_URL) {
     console.log("slack: SLACK_WEBHOOK_URL 없음");
     return "no_slack_url";
   }
   const text = await buildText(env, evt, verified);
-  const r = await fetch(String(env.SLACK_WEBHOOK_URL).trim(), {
+  // CS 전용 슬랙 채널이 있으면 그쪽으로 (Secret SLACK_CS_WEBHOOK_URL, 선택)
+  const target = (Number(evt.type) === 14 || Number(evt.type) === 13) && env.SLACK_CS_WEBHOOK_URL
+    ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
+  const r = await fetch(String(target).trim(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text }),
