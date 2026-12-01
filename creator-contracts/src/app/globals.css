@@ -745,3 +745,14 @@ body { font-size: 15px; }
 .creator .hero-stats dd { font-size: 18px; }
 .creator .hero-stats .hero-date { font-size: 15px; }
 .vtodo { border: 1px solid var(--line); border-left: 4px solid var(--yellow); background: var(--surface); }
+
+/* List grouped by stage */
+.sgroup { margin-bottom: 18px; }
+.sgroup-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 15px; }
+.sgroup-step { font-size: 12px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+.sgroup-n { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+summary.sgroup-head { cursor: pointer; font-weight: 700; list-style: none; }
+summary.sgroup-head::-webkit-details-marker { display: none; }
+summary.sgroup-head::before { content: "▾"; color: var(--muted); font-size: 12px; width: 12px; }
+details.sgroup:not([open]) > summary.sgroup-head::before { content: "▸"; }
+details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-bottom: 8px; }

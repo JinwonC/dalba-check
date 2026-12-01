@@ -4,6 +4,17 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  "Where it stands": "현재 상태",
+  "Sent {date}": "{date} 링크 발송",
+  "Opened, not signed": "열람함, 서명 전",
+  "Not opened yet": "아직 열람 전",
+  "Signed {date}": "{date} 서명",
+  "Stamp requested {date}": "{date} 날인 요청",
+  "Stamp not requested yet": "날인 요청 전",
+  "Livestream: {n} hours": "라이브 {n}시간",
+  "Content done {date}": "{date} 콘텐츠 완료",
+  "Requested {date}": "{date} 송금 요청",
+  "due {date}": "기한 {date}",
   "Show {n} more": "나머지 {n}건 보기",
   Sort: "정렬",
   "My to-dos first": "내 할 일 먼저",

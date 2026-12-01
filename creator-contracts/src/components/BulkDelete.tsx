@@ -14,7 +14,9 @@ export function SelectAll() {
       type="checkbox"
       aria-label={t("Select all")}
       onChange={(e) => {
-        e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="ids"]').forEach((box) => (box.checked = e.currentTarget.checked));
+        // Ticks the rows of this table only, so one stage can be selected at a time.
+        const checked = e.currentTarget.checked;
+        e.currentTarget.closest("table")?.querySelectorAll<HTMLInputElement>('input[name="ids"]').forEach((box) => (box.checked = checked));
         e.currentTarget.form?.dispatchEvent(new Event("change", { bubbles: true }));
       }}
     />

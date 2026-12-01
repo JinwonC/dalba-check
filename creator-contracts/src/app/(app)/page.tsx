@@ -78,6 +78,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       return Number(mine(b)) - Number(mine(a)) || waitingSince(a).localeCompare(waitingSince(b));
     });
 
+  // The default view is one group per stage, in process order, so each stage can show what matters at that point.
+  // Drafts, completed deals and a single picked stage stay as one plain list.
+  const staged = sp.bucket !== "draft" && sp.bucket !== "done";
+  const groups: { key: string; n: number; label: string; rows: Summary[] }[] = staged
+    ? BUCKETS.map((b) => ({ key: b.key, n: b.n, label: b.label, rows: rows.filter((d) => b.stages.includes(stageOf(d))) })).filter((g) => g.rows.length > 0)
+    : [{ key: "", n: 0, label: "", rows }];
+
   const href = (patch: Partial<Search>) => {
     const next = { scope, bucket: sp.bucket, q: sp.q, country: sp.country, todo: sp.todo, campaign: sp.campaign, sort: sp.sort, ...patch };
     const qs = Object.entries(next)
@@ -279,6 +286,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <form action={deleteDeals}>
           <input type="hidden" name="back" value={href({})} />
           <DeleteSelected campaigns={campaigns} />
+        {groups.map((g) => (
+          <details key={g.key || "all"} className="sgroup" open>
+            {/* Each stage folds away, so a long stage does not push the others off the screen. */}
+            {g.key && (
+              <summary className="sgroup-head">
+                <span className="sgroup-step">{t("Step {n}", { n: g.n })}</span> {t(g.label)} <span className="sgroup-n">{g.rows.length}</span>
+                {g.rows.filter(mine).length > 0 && <span className="need">{t("{n} need you", { n: g.rows.filter(mine).length })}</span>}
+              </summary>
+            )}
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -288,7 +304,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 </th>
                 <th>{t("Creator")}</th>
                 <th>{t("Contract")}</th>
-                <th>{t("Progress")}</th>
+                <th>{g.key ? t("Where it stands") : t("Progress")}</th>
                 <th>{t("Next step")}</th>
                 <th>{t("Waiting")}</th>
                 {scope === "all" && <th>{t("Manager")}</th>}
@@ -296,7 +312,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               </tr>
             </thead>
             <tbody>
-              {rows.map((d) => {
+              {g.rows.map((d) => {
                 const stage = stageOf(d);
                 const next = nextAction(d, d.vp);
                 const contracts = perCreator.get(d.fields.handle.toLowerCase()) ?? 1;
@@ -356,12 +372,35 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       {d.custom > 0 && <span className="badge badge-warn" style={{ marginLeft: 0 }}>{t("Custom terms")}</span>}
                     </td>
                     <td>
-                      {plain ? <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span> : <Stepper done={stepsDone(d)} t={t} />}
-                      {!plain && <div className="small stage-label">{t(STAGE_LABEL[stage])}</div>}
-                      {d.signed_at && !d.cancelled_at && d.vp.total > 0 && (
+                      {!g.key && (plain ? <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span> : <Stepper done={stepsDone(d)} t={t} />)}
+                      {!g.key && !plain && <div className="small stage-label">{t(STAGE_LABEL[stage])}</div>}
+                      {/* Inside a stage group, show what matters at that stage instead of the same five dots on every row. */}
+                      {g.key === "sign" && (
+                        <div className="small">
+                          {t("Sent {date}", { date: fmtDate(lang, d.sent_at) })}
+                          <div className={stage === "changes" ? "late" : "muted"}>{stage === "changes" ? t("Creator requested changes") : d.viewed_at ? t("Opened, not signed") : t("Not opened yet")}</div>
+                        </div>
+                      )}
+                      {g.key === "stamp" && (
+                        <div className="small">
+                          {t("Signed {date}", { date: fmtDate(lang, d.signed_at) })}
+                          <div className="muted">{d.stamp_requested_at ? t("Stamp requested {date}", { date: fmtDate(lang, d.stamp_requested_at) }) : t("Stamp not requested yet")}</div>
+                        </div>
+                      )}
+                      {g.key === "content" && isLive(d.fields) && <div className="small muted">{t("Livestream: {n} hours", { n: d.fields.hours || 0 })}</div>}
+                      {g.key === "transfer" && <div className="small">{t("Content done {date}", { date: fmtDate(lang, d.content_done_at) })}</div>}
+                      {g.key === "payout" && (
+                        <div className="small">
+                          {t("Requested {date}", { date: fmtDate(lang, d.payment_requested_at) })}
+                          <div className={transferOverdue(d) ? "late" : "muted"}>{t("Expected {date}", { date: fmtDate(lang, d.payment_expected) })}</div>
+                        </div>
+                      )}
+                      {(!g.key || g.key === "content") && d.signed_at && !d.cancelled_at && d.vp.total > 0 && (
                         <>
-                          <div className="small muted nowrap">{t("Posted {a}/{b}", { a: d.vp.done, b: d.vp.total })}</div>
-                          {/* Where the videos that are not posted yet stand in the draft review. */}
+                          <div className="small muted nowrap">
+                            {t("Posted {a}/{b}", { a: d.vp.done, b: d.vp.total })}
+                            {g.key === "content" && d.fields.endDate ? ` · ${t("due {date}", { date: fmtDate(lang, d.fields.endDate) })}` : ""}
+                          </div>
                           {!d.content_done_at && (
                             <div className="dstat">
                               {d.vp.pending > 0 && <span className="dchip mine">{t("To review {n}", { n: d.vp.pending })}</span>}
@@ -382,7 +421,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                           <span className="small"> {t(next.text, next.vars)}</span>
                         </>
                       )}
-                      {stage === "payout" && d.payment_expected && (
+                      {!g.key && stage === "payout" && d.payment_expected && (
                         <div className={transferOverdue(d) ? "small late" : "small muted"}>{t("Expected {date}", { date: fmtDate(lang, d.payment_expected) })}</div>
                       )}
                     </td>
@@ -400,6 +439,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </tbody>
           </table>
         </div>
+          </details>
+        ))}
         </form>
       )}
     </>
