@@ -628,3 +628,12 @@ div.field > label.field { margin: 0; }
 .rq-meta { font-size: 12px; color: #8f8da8; overflow-wrap: anywhere; }
 .rq-btn { flex: none; background: var(--yellow); color: #141414; font-size: 13px; font-weight: 700; text-decoration: none; border-radius: 9px; padding: 7px 14px; }
 .rq-btn:hover { background: #ffd54a; }
+
+/* Creator home: contract date, stage and steps on each row */
+.home-sub { margin: -6px 0 10px; font-size: 13px; color: var(--muted); }
+.home-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.home-steps { grid-column: 1; list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; padding: 0; font-size: 11px; font-weight: 700; color: #a8a498; }
+.home-steps li { padding: 2px 8px; border-radius: 999px; background: #efeee8; }
+.home-steps li.done { background: var(--ink); color: #fff; }
+.home-steps li.now { background: var(--yellow); color: var(--ink); }
+.home-open { grid-row: 1 / span 5; }

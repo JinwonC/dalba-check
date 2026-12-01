@@ -10,6 +10,22 @@ export const metadata: Metadata = { title: "d'Alba · your work with us", referr
 
 type Row = { d: Summary; todo: string | null; status: string; done?: boolean };
 
+/** The contract date: the day it was signed, or the day it was sent while it is still unsigned. */
+const contractDate = (d: Summary) => (d.signed_at ?? d.sent_at ?? d.created_at).slice(0, 10);
+const medium = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : "";
+};
+/** Where a deal stands, in one word, and how far along its four steps it is. */
+function stageOf(d: Summary): { label: string; tone: string; step: number } {
+  if (!d.signed_at) return { label: d.fields.invoiceOnly ? "To confirm" : "To sign", tone: "pill-warn", step: 0 };
+  if (d.paid_at) return { label: "Completed", tone: "pill-ok", step: 4 };
+  if (d.payment_requested_at) return { label: "Payment in progress", tone: "pill-wait", step: 3 };
+  if (d.content_done_at) return { label: "Content done", tone: "pill-wait", step: 2 };
+  return { label: "In progress", tone: "pill-warn", step: 1 };
+}
+const STEPS = ["Signed", "Content", "Payment requested", "Paid"];
+
 /** What the creator has to do on a deal (if anything), and where it stands. */
 function rowOf(d: Summary): Row {
   const inv = d.fields.invoiceOnly === true;
@@ -50,16 +66,17 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
   const rows = (await listDeals())
     .filter((d) => d.fields.handle.toLowerCase() === creator.handle && d.sent_at && !d.cancelled_at)
     .map(rowOf)
-    // Things to do first, then the most recent.
-    .sort((a, b) => Number(!!b.todo) - Number(!!a.todo) || (b.d.sent_at ?? "").localeCompare(a.d.sent_at ?? ""));
+    // Newest contract first.
+    .sort((a, b) => contractDate(b.d).localeCompare(contractDate(a.d)));
   const todo = rows.filter((r) => r.todo).length;
   // Paid work is finished: it moves to its own list at the bottom.
   const finished = rows.filter((r) => r.done);
   const active = rows.filter((r) => !r.done);
   const groups = new Map<string, Row[]>();
   for (const r of active) groups.set(r.d.campaign || "", [...(groups.get(r.d.campaign || "") ?? []), r]);
-  // Campaigns with something to do come first; work in no campaign goes last.
-  const order = [...groups.keys()].sort((a, b) => Number(!a) - Number(!b) || Number(groups.get(b)!.some((r) => r.todo)) - Number(groups.get(a)!.some((r) => r.todo)) || a.localeCompare(b));
+  // Campaigns in the order of their newest contract; work in no campaign goes last.
+  const newest = (name: string) => contractDate(groups.get(name)![0].d);
+  const order = [...groups.keys()].sort((a, b) => Number(!a) - Number(!b) || newest(b).localeCompare(newest(a)));
 
   return (
     <main className="creator">
@@ -94,6 +111,9 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
           <h2>
             {name || (order.length > 1 ? "Other work" : "Your work")} <span className="pill pill-warn">In progress</span>
           </h2>
+          <p className="home-sub">
+            {groups.get(name)!.length} {groups.get(name)!.length === 1 ? "contract" : "contracts"} · latest {medium(newest(name))}
+          </p>
           <ul className="home-list">
             {groups.get(name)!.map(({ d, todo: t, status }) => (
               <li key={d.id} className={t ? "home-row todo" : "home-row"}>
@@ -103,6 +123,17 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
                     {d.fields.product && !d.fields.invoiceOnly ? ` · ${d.fields.product}` : ""}
                     <span className="muted"> · {money(d.fields.fee, d.fields.currency)}</span>
                   </span>
+                  <span className="home-meta">
+                    <span className={`pill ${stageOf(d).tone}`}>{stageOf(d).label}</span>
+                    {d.signed_at ? `Signed ${medium(contractDate(d))}` : `Sent ${medium(contractDate(d))}, not signed yet`}
+                  </span>
+                  <ol className="home-steps" aria-label={`Step ${stageOf(d).step} of 4`}>
+                    {STEPS.map((x, i) => (
+                      <li key={x} className={i < stageOf(d).step ? "done" : i === stageOf(d).step ? "now" : ""}>
+                        {x}
+                      </li>
+                    ))}
+                  </ol>
                   {t ? (
                     <span className="home-todo">
                       <b>To do</b> {t}
@@ -139,6 +170,10 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
                     {d.fields.invoiceOnly ? "Invoice" : isLive(d.fields) ? "Livestream agreement" : "Video agreement"}
                     {d.fields.product && !d.fields.invoiceOnly ? ` · ${d.fields.product}` : ""}
                     <span className="muted"> · {money(d.fields.fee, d.fields.currency)}</span>
+                  </span>
+                  <span className="home-meta">
+                    <span className="pill pill-ok">Completed</span>
+                    Signed {medium(contractDate(d))}
                   </span>
                   <span className="home-status">{status}</span>
                   <span className="home-open">View →</span>
