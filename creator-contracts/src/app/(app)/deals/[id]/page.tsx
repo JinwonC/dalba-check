@@ -77,7 +77,9 @@ function Step({ done, current, title, at, note, lang, children }: { done: boolea
   );
 }
 
-export default async function DealPage({ params }: { params: Promise<{ id: string }> }) {
+type Tab = "progress" | "videos" | "docs" | "log";
+
+export default async function DealPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   const { t, lang }: { t: T; lang: Lang } = await getT();
@@ -99,6 +101,16 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const creator = await ensureCreator(f.handle);
   const home = creator ? `${base}${homePath(creator)}` : "";
   const cancelled = !!deal.cancelled_at;
+  // The page is split into tabs so reviewing drafts does not mean scrolling past everything else.
+  const hasVideos = !cancelled && !inv;
+  const tabs: { key: Tab; label: string; badge?: number }[] = [
+    { key: "progress", label: "Progress" },
+    ...(hasVideos ? [{ key: "videos" as Tab, label: isLive(f) ? "Live terms" : "Videos", badge: vp.pending || undefined }] : []),
+    { key: "docs", label: "Documents" },
+    { key: "log", label: "Activity" },
+  ];
+  const asked = (await searchParams).tab as Tab | undefined;
+  const tab: Tab = tabs.some((x) => x.key === asked) ? asked! : "progress";
   const pendingBank = billing ? ([["routingNumber", "Routing number"], ["swift", "SWIFT code"]] as const).filter(([k]) => billing[k] === TOLD_MANAGER).map(([, label]) => label) : [];
   const signed = !!deal.signed_at;
   const custom = deal.clauses.filter((x) => clauseState(x) !== "standard");
@@ -136,6 +148,15 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
+      <nav className="dtabs" aria-label={t("Sections")}>
+        {tabs.map((x) => (
+          <Link key={x.key} href={x.key === "progress" ? `/deals/${id}` : `/deals/${id}?tab=${x.key}`} className={tab === x.key ? "dtab active" : "dtab"} scroll={false}>
+            {t(x.label)}
+            {x.badge ? <span className="need">{x.badge}</span> : null}
+          </Link>
+        ))}
+      </nav>
+
       {pendingBank.length > 0 && !deal.paid_at && (
         <div className="alert alert-warn">
           <strong>{t("Bank details to confirm with the creator")}</strong>
@@ -143,6 +164,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         </div>
       )}
 
+      {tab === "progress" && (
+        <>
       {home && !cancelled && deal.sent_at && (
         <section className="card">
           <h2>{t("Creator's home link")}</h2>
@@ -190,7 +213,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
               ) : (
                 <p>{deal.viewed_at ? t("Opened {date}, not signed yet.", { date: when(deal.viewed_at) }) : t("Not opened yet. Send this link to the creator.")}</p>
               )}
-              <CopyLink url={link} />
+              <details className="altlink">
+                <summary>{t("Link to this agreement only")}</summary>
+                <p className="small muted">{t("Normally send the creator's home link above. Use this one only if you need a link that opens just this agreement.")}</p>
+                <CopyLink url={link} />
+              </details>
               <div className="row">
                 <Link href={`/deals/${id}/edit`} className="btn btn-sm">
                   {t("Edit terms")}
@@ -305,6 +332,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           </ol>
         </section>
       )}
+        </>
+      )}
+
+      {tab === "videos" && (
+        <>
 
       {!cancelled && isLive(f) && (
         <section className="card">
@@ -336,7 +368,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           {signed ? (
             <>
               <p className="hint">{t("On their page (the same link they signed with) the creator sends a draft of each video. Approve it or ask for changes here. After approval they post it and send the link and Spark code.")}</p>
-              <CopyLink url={link} />
+              <details className="altlink">
+                <summary>{t("Link to this agreement only")}</summary>
+                <p className="small muted">{t("Normally send the creator's home link above. Use this one only if you need a link that opens just this agreement.")}</p>
+                <CopyLink url={link} />
+              </details>
               <VideoFlow
                 groups={videoGroups(deal)}
                 role="manager"
@@ -359,6 +395,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           )}
         </section>
       )}
+        </>
+      )}
+
+      {tab === "docs" && (
+        <>
 
       {signed && (
         <section className="card">
@@ -395,6 +436,11 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           {(billing || inv) && <InvoiceDoc fields={f} billing={billing ?? EMPTY_BILLING} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} />}
         </div>
       </details>
+        </>
+      )}
+
+      {tab === "log" && (
+        <>
 
       <section className="card">
         <h2>{t("Activity")}</h2>
@@ -413,6 +459,8 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
       </section>
 
       {(deal.manager_email ? deal.manager_email === user.email : deal.manager === user.name) && <DeleteDeal dealId={id} handle={f.handle} signed={signed} />}
+        </>
+      )}
     </>
   );
 }

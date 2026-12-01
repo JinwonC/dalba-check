@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { upload } from "@vercel/blob/client";
 import type { Draft, DraftFile, DraftNote, Video, VideoGroup, VideoThread } from "@/lib/deals";
 import AnnotatedVideo from "@/components/AnnotatedVideo";
-import { MAX_DRAFT_BYTES } from "@/lib/template";
-import { useT } from "@/components/Lang";
+import { MAX_DRAFT_BYTES, medDate } from "@/lib/template";
+import { useLang, useT } from "@/components/Lang";
+import { fmtDate } from "@/lib/i18n";
 
 // Each contracted video is one card ("Video 1", "Video 2", …). The card holds
 // every version of that video, so feedback and the re-upload that answers it
@@ -43,7 +44,11 @@ function useRun() {
   return { run, error, pending };
 }
 
-const day = (iso?: string) => (iso || "").slice(0, 10);
+/** "Nov 30, 2026" for creators, "2026.11.30" in the Korean manager view. */
+function useDay() {
+  const lang = useLang();
+  return (iso?: string) => (lang === "ko" ? fmtDate("ko", iso) : medDate(iso));
+}
 const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
 function Link({ url }: { url: string }) {
@@ -117,6 +122,13 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
   const [file, setFile] = useState<File | null>(null);
   const [pickKey, setPickKey] = useState(0);
   const uploading = useRef(false);
+  // A small preview of the chosen video, so the creator can see it is the right one.
+  const [preview, setPreview] = useState<string | null>(null);
+  const choose = (f: File | null) => {
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(f && f.type.startsWith("video/") ? URL.createObjectURL(f) : null);
+    setFile(f);
+  };
   const [progress, setProgress] = useState<number | null>(null);
   const [upError, setUpError] = useState<string | null>(null);
   const [byLink, setByLink] = useState(!files.upload);
@@ -146,7 +158,7 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
       run(
         () => a.submitDraft!(item, "", note, sent, revises),
         () => {
-          setFile(null);
+          choose(null);
           setNote("");
           // A fresh file input, so the name of the video just sent is not left showing.
           setPickKey((k) => k + 1);
@@ -179,11 +191,19 @@ function DraftForm({ item, revises, title, button, a, files }: { item: number; r
       {byLink ? (
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("Link to your draft (Google Drive, Dropbox, …)")} required inputMode="url" autoComplete="off" aria-label={t("Link to your draft (Google Drive, Dropbox, …)")} />
       ) : (
-        <label className="vpick">
-          {/* On a phone this opens the photo library; no capture attribute, so it is not limited to the camera. */}
-          <input key={pickKey} type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={progress !== null} />
-          <span>{file ? `${file.name} · ${mb(file.size)}` : t("Choose a video from your phone or computer")}</span>
-        </label>
+        <div className="vpick">
+          {preview && <video className="vthumb" src={preview} muted playsInline preload="metadata" />}
+          <label className={file ? "btn" : "btn btn-pick"}>
+            {/* On a phone this opens the photo library; no capture attribute, so it is not limited to the camera. */}
+            <input key={pickKey} type="file" accept="video/*" onChange={(e) => choose(e.target.files?.[0] ?? null)} disabled={progress !== null} hidden />
+            {file ? t("Choose a different video") : t("Choose video")}
+          </label>
+          {file && (
+            <span className="small muted">
+              {file.name} · {mb(file.size)}
+            </span>
+          )}
+        </div>
       )}
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={revises ? t("What did you change? (optional)") : t("Note for d'Alba (optional)")} autoComplete="off" aria-label={t("Note for d'Alba (optional)")} maxLength={500} />
       {progress !== null && (
@@ -215,6 +235,7 @@ const stepOf = (state: VideoThread["state"]) => ({ changes: 1, pending: 1, appro
 /** One contracted video: where it stands, what happens next, its current version, and its earlier versions. */
 function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: number; creator: boolean; a: VideoActions; files: VideoFiles }) {
   const t = useT();
+  const day = useDay();
   const { run, error, pending } = useRun();
   const [url, setUrl] = useState("");
   const [spark, setSpark] = useState("");
@@ -293,22 +314,16 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
         <strong className="vname">{name}</strong>
         <span className={badge[0]}>{badge[1]}</span>
         {version > 1 && <span className="vver">{t("Version {n}", { n: version })}</span>}
-        <ol className="vsteps" aria-hidden>
-          {STEPS.map((s, i) => (
-            <li key={s} className={i < stepOf(state) ? "done" : i === stepOf(state) ? "now" : ""}>
-              {t(s)}
-            </li>
-          ))}
-        </ol>
+        <span className="vstepname">{t(STEPS[Math.min(stepOf(state), STEPS.length - 1)])}</span>
+      </div>
+      <div className="vtrack" aria-hidden>
+        {STEPS.map((s, i) => (
+          <span key={s} className={i < stepOf(state) ? "done" : i === stepOf(state) ? "now" : ""} />
+        ))}
       </div>
       <p className={mine ? "vnext mine" : "vnext"}>{next}</p>
 
       <div className="vversion">
-        <span className="muted small">
-          {version > 1 ? `${t("Version {n}", { n: version })} · ` : ""}
-          {t("Draft sent {date}", { date: day(d.at) })}
-          {d.reviewed_at && ` · ${t("reviewed {date}", { date: day(d.reviewed_at) })}`}
-        </span>
         <DraftMedia
           d={d}
           files={files}
@@ -410,6 +425,10 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
         </button>
       )}
       {error && <p className="alert alert-warn">{error}</p>}
+      <span className="vfoot">
+        {t("Draft sent {date}", { date: day(d.at) })}
+        {d.reviewed_at && ` · ${t("reviewed {date}", { date: day(d.reviewed_at) })}`}
+      </span>
 
       {earlier.length > 0 && (
         // Open while a new version is under review, so the feedback it answers is in view.
@@ -434,6 +453,7 @@ function ThreadCard({ th, item, creator, a, files }: { th: VideoThread; item: nu
 /** A posted link recorded with no draft (added by a manager, or from before drafts existed). */
 function LooseVideo({ v, a }: { v: Video; a: VideoActions }) {
   const t = useT();
+  const day = useDay();
   const { run, error, pending } = useRun();
   return (
     <li className="vcard vcard-posted">
@@ -466,7 +486,8 @@ function Group({ g, creator, a, files }: { g: VideoGroup; creator: boolean; a: V
   const [spark, setSpark] = useState("");
   const left = Math.max(0, g.count - g.videos.length);
   const count = (state: VideoThread["state"]) => g.threads.filter((x) => x.state === state).length;
-  const nextNumber = g.threads.length + 1;
+  // The same number the server will give the next video.
+  const nextNumber = Math.max(0, ...g.threads.map((x) => x.n)) + 1;
 
   return (
     <div className="vgroup">

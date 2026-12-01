@@ -4,6 +4,18 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  "Show {n} more": "나머지 {n}건 보기",
+  Sort: "정렬",
+  "My to-dos first": "내 할 일 먼저",
+  "Newest contract": "계약일 최신순",
+  "Waiting longest": "오래 대기한 순",
+  "Highest fee": "금액 높은 순",
+  "Choose video": "영상 선택",
+  "Choose a different video": "다른 영상 선택",
+  Sections: "구역",
+  Documents: "문서",
+  "Link to this agreement only": "이 계약만 여는 링크",
+  "Normally send the creator's home link above. Use this one only if you need a link that opens just this agreement.": "보통은 위의 크리에이터 홈 링크를 보내세요. 이 계약만 열리는 링크가 꼭 필요할 때만 사용합니다.",
   "Needs your action": "내 조치 필요",
   "Approved drafts can be posted right away. Requested changes go back to the creator with your notes.": "승인하면 크리에이터가 바로 게시할 수 있고, 수정 요청은 피드백과 함께 크리에이터에게 돌아갑니다.",
   "first draft": "첫 드래프트",

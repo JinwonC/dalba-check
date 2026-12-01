@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { checkHome, handleKey } from "@/lib/creators";
 import { linkToken, listDeals, type Summary } from "@/lib/deals";
-import { isLive, longDate, money } from "@/lib/template";
+import { isLive, money } from "@/lib/template";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "d'Alba · your work with us", referrer: "no-referrer", robots: { index: false, follow: false } };
@@ -33,8 +33,8 @@ function rowOf(d: Summary): Row {
     if (d.change_requested_at) return { d, todo: null, status: "You asked for changes. Waiting for d'Alba to update it." };
     return { d, todo: inv ? "Add your payment details and confirm the invoice" : "Review and sign the agreement", status: "Waiting for you" };
   }
-  if (d.paid_at) return { d, todo: null, status: `Paid ${longDate(d.paid_at.slice(0, 10))}`.trim(), done: true };
-  if (d.payment_requested_at) return { d, todo: null, status: d.payment_expected ? `Payment in progress, expected ${longDate(d.payment_expected)}` : "Payment in progress" };
+  if (d.paid_at) return { d, todo: null, status: `Paid ${medium(d.paid_at)}`.trim(), done: true };
+  if (d.payment_requested_at) return { d, todo: null, status: d.payment_expected ? `Payment in progress, expected ${medium(d.payment_expected)}` : "Payment in progress" };
   if (inv) return { d, todo: null, status: "Invoice confirmed. Payment will be requested by d'Alba." };
   if (d.content_done_at) return { d, todo: null, status: "All content delivered. Payment will be requested by d'Alba." };
   if (isLive(d.fields)) return { d, todo: null, status: "Signed. Confirm each livestream session with your manager." };
@@ -80,25 +80,27 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
 
   return (
     <main className="creator">
-      <header className="hero">
-        <p className="kicker">d&apos;Alba · your work with us</p>
-        <h1>@{creator.handle}</h1>
-        <p className="hero-sub">Everything you are doing with d&apos;Alba is on this page. Save this link: it is the only one you need, and new campaigns show up here too.</p>
-        <dl className="hero-stats">
-          <div>
-            <dt>Need you</dt>
+      <header className="chead">
+        <div>
+          <p className="kicker">d&apos;Alba · your work with us</p>
+          <h1>@{creator.handle}</h1>
+        </div>
+        <dl className="cstats">
+          <div className={todo ? "mine" : ""}>
             <dd>{todo}</dd>
+            <dt>To do</dt>
           </div>
           <div>
-            <dt>In progress</dt>
             <dd>{active.length}</dd>
+            <dt>In progress</dt>
           </div>
           <div>
-            <dt>Finished</dt>
             <dd>{finished.length}</dd>
+            <dt>Finished</dt>
           </div>
         </dl>
       </header>
+      <p className="chint">Save this link. It is the only one you need: new campaigns show up here too.</p>
 
       {rows.length === 0 && (
         <div className="card notice">
@@ -127,13 +129,11 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
                     <span className={`pill ${stageOf(d).tone}`}>{stageOf(d).label}</span>
                     {d.signed_at ? `Signed ${medium(contractDate(d))}` : `Sent ${medium(contractDate(d))}, not signed yet`}
                   </span>
-                  <ol className="home-steps" aria-label={`Step ${stageOf(d).step} of 4`}>
+                  <span className="vtrack" aria-label={`Step ${stageOf(d).step} of 4`}>
                     {STEPS.map((x, i) => (
-                      <li key={x} className={i < stageOf(d).step ? "done" : i === stageOf(d).step ? "now" : ""}>
-                        {x}
-                      </li>
+                      <span key={x} className={i < stageOf(d).step ? "done" : i === stageOf(d).step ? "now" : ""} />
                     ))}
-                  </ol>
+                  </span>
                   {t ? (
                     <span className="home-todo">
                       <b>To do</b> {t}
