@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getT } from "@/lib/lang";
+import FlowBoard from "@/components/FlowBoard";
 
 export const dynamic = "force-dynamic";
 
@@ -88,8 +89,10 @@ const REMEMBER = [
   "After the creator signs, the agreement can no longer be edited.",
 ];
 
-export default async function GuidePage() {
+export default async function GuidePage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const { t } = await getT();
+  // Two ways to read the same process: a walk-through with screens (default), or the five-step summary.
+  const view = (await searchParams).view === "summary" ? "summary" : "flow";
   const whoLabel: Record<Who, string> = { me: t("Manager (me)"), creator: t("Creator"), finance: t("Finance team") };
   return (
     <>
@@ -109,6 +112,19 @@ export default async function GuidePage() {
         </div>
       </header>
 
+      <nav className="dtabs" aria-label={t("Sections")}>
+        <Link href="/guide" className={view === "flow" ? "dtab active" : "dtab"}>
+          {t("Walk-through with screens")}
+        </Link>
+        <Link href="/guide?view=summary" className={view === "summary" ? "dtab active" : "dtab"}>
+          {t("Five-step summary")}
+        </Link>
+      </nav>
+
+      {view === "flow" && <FlowBoard t={t} />}
+
+      {view === "summary" && (
+      <>
       <div className="guide-steps">
         {STEPS.map((s) => (
           <section key={s.n} className="guide-step">
@@ -163,6 +179,8 @@ export default async function GuidePage() {
           </ul>
         </section>
       </div>
+      </>
+      )}
     </>
   );
 }
