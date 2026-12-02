@@ -26,6 +26,8 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - 주소: `https://dalba-tts-webhook.misojinwon.workers.dev` (점검: `/health` — 설정 유무만 표시)
 - 배포: Cloudflare Workers Builds가 **이 브랜치의 `webhook/` 폴더**를 자동 배포 (푸시하면 반영). 설정은 `webhook/wrangler.jsonc`.
 - 비밀값(`TTS_APP_SECRET`, `SLACK_WEBHOOK_URL`)은 **Cloudflare 대시보드 Secrets에만** 있음. 코드·저장소에 넣지 마라.
+- **실시간 슬랙은 끔** (`SKIP_TYPES=1,2,11,12,13,14`). 고객 CS 메시지(14)는 Worker의 D1(`dalba-cs-log`, 배포 시 자동 생성)에 기록만 함.
+- **데일리 리포트**: `daily_cs_refund_report.py` + main `daily_cs_refund_report.yml`(매일 00:05 UTC = 09:05 KST, 최근 24시간). 반품·취소는 API 직접 조회, CS는 Worker `/report/cs-log`(앱 시크릿 서명)로 조회, 전송은 `/report/notify` → 슬랙 #orders. Actions 로그엔 건수만.
 - TikTok Partner Center > Manage Webhook 구독: 2(Reverse), 6(Deauth), 7(Auth Expire), 11(Cancellation), 12(Return). 슬랙 전송 제외: `SKIP_TYPES=1,2`(2는 11·12와 중복), `SKIP_STATUSES=CANCELLATION_REQUEST_COMPLETE`.
 - 서명: HMAC-SHA256(app_secret, app_key + body) = `Authorization` 헤더. 실제 알림으로 확인 완료 → `VERIFY_MODE=enforce`.
 - 알림에 주문 상세(상품·금액·취소 사유)를 붙이려면 Secret `TTS_REFRESH_TOKEN` 필요. 구매 경로(크리에이터 영상/라이브)는 **Affiliate Seller 권한이 없어 `105005`** — 권한 추가되면 코드 수정 없이 표시됨.
