@@ -1,4 +1,4 @@
-"""데일리 리포트: 반품·환불·취소 + 고객 CS 인입 내역 → 슬랙 #orders
+"""데일리 리포트: 반품·환불·취소 + 고객 CS 인입 내역 → 슬랙 #orders (Block Kit 표 형식)
 
 - 기간: 실행 시점 기준 최근 24시간 (매일 09:05 KST 실행 → 전날 09시 ~ 오늘 09시 KST)
 - 반품·취소: TikTok Shop API(return_refund) 직접 조회 (웹훅 누락 영향 없음)
@@ -14,6 +14,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -29,9 +30,29 @@ QUALITY_REASONS = ("defective", "damaged", "wrong item", "missing item", "missin
                    "doesn't match", "does not match", "expired", "leak", "broken")
 MISSING_PKG = ("missing package", "package wasn't received", "package lost", "not received")
 HIGH_VALUE = 100.0
-SLACK_CHUNK = 3500  # 슬랙 메시지 1개당 대략 글자 수 (길면 나눠 보냄)
+SPIKE_PCT = 50
+
+REASON_KO = {
+    "No longer needed": "필요 없어짐",
+    "Missing package": "배송 분실",
+    "Missing items": "구성품 누락",
+    "Item arrived too late": "배송 늦음",
+    "Product wouldn't arrive on time": "배송 지연",
+    "Item doesn't match description": "설명과 다름",
+    "Product doesn't match description": "설명과 다름",
+    "Damaged item or packaging": "파손",
+    "Defective item": "불량",
+    "Wrong item was sent": "오배송",
+    "Bought by mistake": "실수로 구매",
+    "Need to change payment method": "결제수단 변경",
+    "Order couldn't be delivered": "배송 불가",
+    "Package lost": "배송 분실",
+    "Need to change shipping address": "주소 변경",
+    "Better price available": "더 싼 곳 있음",
+}
 
 
+# ───────── 공통 유틸 ─────────
 def _sign(body: str) -> str:
     return hmac.new(APP_SECRET.encode(), (APP_KEY + body).encode(), hashlib.sha256).hexdigest()
 
@@ -76,27 +97,80 @@ def money(r) -> float:
         return 0.0
 
 
-def pname(n: str, size=45) -> str:
+def pname(n: str, size=34) -> str:
     n = re.sub(r"^(\[[^\]]*\]\s*)+", "", str(n or "")).strip()
-    return n if len(n) <= size else n[:size] + "…"
+    n = re.split(r"\s[|｜–-]\s", n)[0].strip()  # "상품명 | 설명" → 상품명만
+    return n if len(n) <= size else n[:size - 1] + "…"
+
+
+def reason_ko(r: str) -> str:
+    r = str(r or "기타")
+    if r in REASON_KO:
+        return REASON_KO[r]
+    return r if len(r) <= 18 else r[:17] + "…"
 
 
 def topic(text: str) -> str:
     t = text.lower()
     if re.search(r"refund|return|cancel|money back|exchange", t):
-        return "반품·환불·취소"
-    if re.search(r"where|arriv|ship|deliver|track|package|order status|late|haven'?t (got|received)", t):
-        return "배송"
+        return "반품·환불"
     if re.search(r"damag|broken|leak|wrong|missing|defect|expired", t):
         return "불량·오배송"
+    if re.search(r"where|arriv|ship|deliver|track|package|order status|late|haven'?t (got|received)", t):
+        return "배송"
     if re.search(r"how (to|do|should)|use|skin|ingredient|apply|routine|allerg|sensitive", t):
         return "제품·사용법"
     if re.search(r"discount|coupon|code|price|sale|promo|free", t):
-        return "가격·프로모션"
+        return "가격·할인"
     return "기타"
 
 
-def build_refund_section(t0, t1):
+# ───────── 표(고정폭) 그리기: 한글은 2칸으로 계산해 줄을 맞춤 ─────────
+def dw(s: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in str(s))
+
+
+def pad(s, w, right=False):
+    s = str(s)
+    while dw(s) > w:
+        s = s[:-2] + "…"
+    sp = " " * (w - dw(s))
+    return sp + s if right else s + sp
+
+
+def table(headers, rows, widths, right_cols=()):
+    line = lambda cells: "  ".join(pad(c, w, i in right_cols) for i, (c, w) in enumerate(zip(cells, widths)))
+    sep = "  ".join("─" * w for w in widths)
+    return "```\n" + "\n".join([line(headers), sep] + [line(r) for r in rows]) + "\n```"
+
+
+def bar(p, width=10):
+    full = int(round(p / 100 * width))
+    return "█" * full + "░" * (width - full)
+
+
+# ───────── Block Kit 헬퍼 ─────────
+def header(t):
+    return {"type": "header", "text": {"type": "plain_text", "text": t[:150], "emoji": True}}
+
+
+def sec(t):
+    return {"type": "section", "text": {"type": "mrkdwn", "text": t[:2990]}}
+
+
+def fields(pairs):
+    return {"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{v}"[:1990]} for k, v in pairs[:10]]}
+
+
+def ctx(t):
+    return {"type": "context", "elements": [{"type": "mrkdwn", "text": t[:2990]}]}
+
+
+DIV = {"type": "divider"}
+
+
+# ───────── 1) 반품·환불·취소 ─────────
+def build_refund_blocks(t0, t1):
     R = search("/return_refund/202309/returns/search", "return_orders", t0, t1)
     C = search("/return_refund/202309/cancellations/search", "cancellations", t0, t1)
     R7 = search("/return_refund/202309/returns/search", "return_orders", t1 - 7 * 86400, t1)
@@ -109,51 +183,62 @@ def build_refund_section(t0, t1):
     c_amt = sum(money(c) for c in C)
     avg7 = len({r["order_id"] for r in R7}) / 7
     diff = (len(r_orders) / avg7 - 1) * 100 if avg7 else 0
-    trend = f"7일 평균 {avg7:.0f}건 대비 {diff:+.0f}%" + (" ⚠️" if diff >= 50 else "")
+    trend_icon = "🔺" if diff >= SPIKE_PCT else ("▲" if diff > 0 else "▼")
 
-    prods = Counter()
+    prods, c_prods = Counter(), Counter()
     for r in R:
         for li in r.get("return_line_items") or []:
             prods[pname(li.get("product_name"))] += 1
-    reasons = Counter(r.get("return_reason_text") or r.get("return_reason") for r in R)
-    c_reasons = Counter(c.get("cancel_reason_text") or c.get("cancel_reason") for c in C)
-    c_prods = Counter()
     for c in C:
         for li in c.get("cancel_line_items") or []:
             c_prods[pname(li.get("product_name"))] += 1
+    reasons = Counter(reason_ko(r.get("return_reason_text") or r.get("return_reason")) for r in R)
+    c_reasons = Counter(reason_ko(c.get("cancel_reason_text") or c.get("cancel_reason")) for c in C)
 
-    def pct(cnt: Counter, total):
-        short = lambda k: (str(k)[:38] + "…") if len(str(k)) > 40 else str(k)
-        return " · ".join(f"{short(k)} {v / total * 100:.0f}%" for k, v in cnt.most_common(4)) if total else "-"
-
-    L = [f"*1) 반품·환불* — 주문 {len(r_orders)}건 (품목 {len(R)}개) · 환불 ${r_amt:,.0f} · {trend}"]
+    B = [header("🔄 반품·환불·취소"),
+         fields([("반품 주문", f"{len(r_orders)}건  (품목 {len(R)}개)"),
+                 ("환불 금액", f"${r_amt:,.0f}"),
+                 ("7일 평균 대비", f"{trend_icon} {diff:+.0f}%  (평균 {avg7:.0f}건/일)"),
+                 ("취소 주문", f"{len(c_orders)}건  ·  ${c_amt:,.0f}")])]
+    if diff >= SPIKE_PCT:
+        B.append(sec(f"⚠️ *반품이 평소보다 {diff:.0f}% 많습니다.* 가격·프로모션 변경이나 배송 문제를 확인해 보세요."))
     if R:
-        L.append("• 상품 TOP: " + " · ".join(f"{k} {v}" for k, v in prods.most_common(5)))
-        L.append("• 사유: " + pct(reasons, len(R)))
-    L.append(f"*취소* — 주문 {len(c_orders)}건 · ${c_amt:,.0f}")
+        B.append(sec("*반품 상품 TOP 5*\n" + table(
+            ["상품", "건수"], [[k, v] for k, v in prods.most_common(5)], [36, 4], right_cols=(1,))))
+        B.append(sec("*반품 사유*\n" + table(
+            ["사유", "비율", ""],
+            [[k, f"{v / len(R) * 100:.0f}%", bar(v / len(R) * 100)] for k, v in reasons.most_common(5)],
+            [14, 4, 10], right_cols=(1,))))
     if C:
-        L.append("• 상품 TOP: " + " · ".join(f"{k} {v}" for k, v in c_prods.most_common(4)))
-        L.append("• 사유: " + pct(c_reasons, len(C)))
+        B.append(sec("*취소 상품 TOP 3*  ·  *취소 사유*\n" + table(
+            ["상품", "건수"], [[k, v] for k, v in c_prods.most_common(3)], [36, 4], right_cols=(1,)) + "\n" + table(
+            ["사유", "비율", ""],
+            [[k, f"{v / len(C) * 100:.0f}%", bar(v / len(C) * 100)] for k, v in c_reasons.most_common(4)],
+            [14, 4, 10], right_cols=(1,))))
 
-    # ── 확인이 필요한 건 ──
-    flags = []
-    q = defaultdict(lambda: {"reasons": set(), "items": Counter()})  # 품질·오배송 사유 (주문 단위로 묶음)
+    # ── 확인 필요 ──
+    q = defaultdict(lambda: {"reasons": set(), "items": Counter()})
     for r in R:
         rs = str(r.get("return_reason_text") or "")
         if any(k in rs.lower() for k in QUALITY_REASONS):
-            q[r["order_id"]]["reasons"].add(rs)
+            q[r["order_id"]]["reasons"].add(reason_ko(rs))
             for li in r.get("return_line_items") or []:
-                q[r["order_id"]]["items"][pname(li.get("product_name"), 30)] += 1
+                q[r["order_id"]]["items"][pname(li.get("product_name"), 26)] += 1
+    q_rows = []
     for oid, v in q.items():
-        items = ", ".join(f"{k}" + (f" ×{n}" if n > 1 else "") for k, n in v["items"].items())
-        flags.append(f"🔧 {' / '.join(sorted(v['reasons']))} · {items} · `{oid}`")
+        item, n = v["items"].most_common(1)[0] if v["items"] else ("-", 0)
+        more = f" 외 {len(v['items']) - 1}" if len(v["items"]) > 1 else ""
+        q_rows.append(["/".join(sorted(v["reasons"])), item + more, sum(v["items"].values()), oid])
+    q_rows.sort(key=lambda x: x[0])
+
+    others = []
     miss = {r["order_id"] for r in R if any(k in str(r.get("return_reason_text") or "").lower() for k in MISSING_PKG)}
     if miss:
-        flags.append(f"📦 '배송 분실(Missing package)' 주장 {len(miss)}건 — 셀러센터에서 송장 배송완료 여부 확인")
-    for oid in r_orders:  # 고액
+        others.append(f"📦 *배송 분실 주장 {len(miss)}건* — 셀러센터에서 송장 배송완료 여부 확인")
+    for oid in r_orders:
         amt = sum(money(r) for r in R if r["order_id"] == oid)
         if amt >= HIGH_VALUE:
-            flags.append(f"💰 고액 환불 ${amt:,.0f} · `{oid}`")
+            others.append(f"💰 *고액 환불* ${amt:,.0f} · `{oid}`")
     by_user = defaultdict(lambda: {"orders": set(), "missing": set(), "nick": ""})
     for r in R30:
         o = O.get(r["order_id"]) or {}
@@ -170,9 +255,9 @@ def build_refund_section(t0, t1):
         if not v:
             continue
         if len(v["missing"]) >= 2:
-            flags.append(f"🚩 '못 받음' 환불 반복 · {v['nick']} · 30일 {len(v['missing'])}건")
+            others.append(f"🚩 *'못 받음' 환불 반복* · {v['nick']} · 30일 {len(v['missing'])}건")
         elif len(v["orders"]) >= 3:
-            flags.append(f"🔁 반품 반복 · {v['nick']} · 30일 주문 {len(v['orders'])}건")
+            others.append(f"🔁 *반품 반복* · {v['nick']} · 30일 주문 {len(v['orders'])}건")
     addr = defaultdict(set)
     for u, v in by_user.items():
         for oid in v["orders"]:
@@ -182,19 +267,24 @@ def build_refund_section(t0, t1):
                 addr[k].add(u)
     for k, users in addr.items():
         if len(users) >= 3 and users & today_users:
-            flags.append(f"🏠 한 주소에 계정 {len(users)}개 · 우편번호 {k.split('|')[-1]}")
-    if flags:
-        L.append(f"*확인 필요 {len(flags)}건*")
-        L += [f"• {f}" for f in flags[:25]]
-        if len(flags) > 25:
-            L.append(f"• … 외 {len(flags) - 25}건")
-    else:
-        L.append("확인 필요 건 없음 ✅")
-    stats = {"returns": len(R), "return_orders": len(r_orders), "cancels": len(C), "flags": len(flags)}
-    return L, stats
+            others.append(f"🏠 *한 주소에 계정 {len(users)}개* · 우편번호 {k.split('|')[-1]}")
+
+    n_flags = len(q_rows) + len(others)
+    B.append(DIV)
+    B.append(header(f"⚠️ 확인 필요 {n_flags}건" if n_flags else "✅ 확인 필요 건 없음"))
+    if q_rows:
+        B.append(sec(f"*🔧 품질·오배송 ({len(q_rows)})*\n" + table(
+            ["사유", "상품", "수량", "주문번호"], q_rows[:18], [12, 28, 4, 18], right_cols=(2,))))
+        if len(q_rows) > 18:
+            B.append(ctx(f"… 외 {len(q_rows) - 18}건"))
+    if others:
+        B.append(sec("\n".join(others[:15])))
+    stats = {"returns": len(R), "return_orders": len(r_orders), "cancels": len(C), "flags": n_flags}
+    return B, stats
 
 
-def build_cs_section(t0, t1):
+# ───────── 2) 고객 CS ─────────
+def build_cs_blocks(t0, t1):
     d = worker("/report/cs-log", {"from": t0, "to": t1})
     rows = d.get("rows") or []
     since = d.get("logging_since")
@@ -210,73 +300,113 @@ def build_cs_section(t0, t1):
         last_b = buyer[-1]["create_time"]
         replies = [m for m in ms if m["role"] not in ("BUYER", "SYSTEM") and m["create_time"] >= buyer[0]["create_time"]]
         human = [m for m in replies if m["role"] != "ROBOT"]
-        answered_after = any(m["create_time"] >= last_b for m in replies)
-        status = "상담원 답변" if human else ("AI 자동답변" if replies else "미응답")
-        if replies and not answered_after:
-            status += " (마지막 문의 미응답)"
+        if not replies or not any(m["create_time"] >= last_b for m in replies):
+            status = "미응답"
+        else:
+            status = "상담원" if human else "AI"
         text = " / ".join(m["text"].replace("\n", " ") for m in buyer)
-        items.append((buyer[0]["create_time"], topic(text), status, text, cid))
-    items.sort()
-    topics = Counter(i[1] for i in items)
-    st = Counter(("미응답" in i[2]) for i in items)
-    L = [f"*2) 고객 CS* — 문의 대화 {len(items)}건 · 미응답 {st[True]}건"]
+        items.append({"ts": buyer[0]["create_time"], "topic": topic(text), "status": status, "text": text})
+    order = {"미응답": 0, "상담원": 1, "AI": 2}
+    items.sort(key=lambda i: (order[i["status"]], i["ts"]))
+    st = Counter(i["status"] for i in items)
+    topics = Counter(i["topic"] for i in items)
+
+    B = [header("💬 고객 CS"),
+         fields([("문의 대화", f"{len(items)}건"), ("🔴 미응답", f"{st['미응답']}건"),
+                 ("🙋 상담원 답변", f"{st['상담원']}건"), ("🤖 AI 자동답변", f"{st['AI']}건")])]
     if since and since > t0:
-        L.append(f"_(CS 기록은 {datetime.fromtimestamp(since, KST):%m/%d %H:%M} KST부터 — 그 이전 문의는 CS API 권한 승인 후 조회 가능)_")
-    if items:
-        L.append("• 유형: " + " · ".join(f"{k} {v}" for k, v in topics.most_common()))
-        for ts, tp, status, text, cid in items:
-            tag = "🔴" if "미응답" in status else ("🤖" if status.startswith("AI") else "🙋")
-            short = text if len(text) <= 160 else text[:160] + "…"
-            L.append(f"{tag} {datetime.fromtimestamp(ts, KST):%H:%M} [{tp}] {short} — _{status}_")
-    stats = {"cs_conversations": len(items), "cs_unanswered": st[True], "cs_rows": len(rows)}
-    return L, stats
-
-
-def chunks(lines):
-    buf, out = [], []
+        B.append(ctx(f"CS 기록은 {datetime.fromtimestamp(since, KST):%m/%d %H:%M} KST부터 시작 — "
+                     "그 이전 문의는 CS API 권한 승인 후 조회 가능"))
+    if topics:
+        B.append(sec("*문의 유형*\n" + table(
+            ["유형", "건수", ""],
+            [[k, v, bar(v / len(items) * 100)] for k, v in topics.most_common()],
+            [12, 4, 10], right_cols=(1,))))
+    icon = {"미응답": "🔴", "상담원": "🙋", "AI": "🤖"}
+    lines = []
+    for i in items:
+        short = i["text"] if len(i["text"]) <= 140 else i["text"][:140] + "…"
+        lines.append(f"{icon[i['status']]} `{datetime.fromtimestamp(i['ts'], KST):%H:%M}` *[{i['topic']}]* {short}")
+    if lines:
+        B.append(sec("*문의 목록*  _(🔴 미응답 → 🙋 상담원 → 🤖 AI 순)_"))
+    # 섹션 하나는 3000자 제한 → 나눠 담기
+    buf = []
     for ln in lines:
-        if buf and sum(len(x) + 1 for x in buf) + len(ln) > SLACK_CHUNK:
-            out.append("\n".join(buf))
+        if buf and sum(len(x) + 1 for x in buf) + len(ln) > 2800:
+            B.append(sec("\n".join(buf)))
             buf = []
         buf.append(ln)
     if buf:
-        out.append("\n".join(buf))
-    return out
+        B.append(sec("\n".join(buf)))
+    stats = {"cs_conversations": len(items), "cs_unanswered": st["미응답"], "cs_rows": len(rows)}
+    return B, stats
+
+
+def split_messages(blocks, limit=45):
+    """슬랙 메시지당 블록 50개 제한 → 나눠 보냄"""
+    return [blocks[i:i + limit] for i in range(0, len(blocks), limit)] or [[]]
+
+
+def render_text(blocks) -> str:
+    """dry-run 화면 확인용"""
+    out = []
+    for b in blocks:
+        if b["type"] == "header":
+            out.append("\n## " + b["text"]["text"])
+        elif b["type"] == "divider":
+            out.append("―" * 40)
+        elif b["type"] == "context":
+            out.append("(" + b["elements"][0]["text"] + ")")
+        elif "fields" in b:
+            out.append(" | ".join(f["text"].replace("\n", ": ") for f in b["fields"]))
+        else:
+            out.append(b["text"]["text"])
+    return "\n".join(out)
 
 
 def main():
     dry = "--dry-run" in sys.argv
     t1 = int(time.time())
     t0 = t1 - 86400
-    head = (f"*📋 TikTok Shop US 데일리 리포트* — {datetime.fromtimestamp(t0, KST):%m/%d %H:%M} ~ "
-            f"{datetime.fromtimestamp(t1, KST):%m/%d %H:%M} KST  "
-            f"(LA {datetime.fromtimestamp(t0, LA):%m/%d %H:%M} ~ {datetime.fromtimestamp(t1, LA):%m/%d %H:%M})")
+    now_k = datetime.fromtimestamp(t1, KST)
+    title = f"📋 TikTok Shop US 데일리 리포트 · {now_k:%m/%d}({'월화수목금토일'[now_k.weekday()]})"
+    period = (f"기간: {datetime.fromtimestamp(t0, KST):%m/%d %H:%M} ~ {datetime.fromtimestamp(t1, KST):%m/%d %H:%M} KST"
+              f"  (LA {datetime.fromtimestamp(t0, LA):%m/%d %H:%M} ~ {datetime.fromtimestamp(t1, LA):%m/%d %H:%M})")
     stats = {}
-    lines = [head, ""]
+    blocks = [header(title), ctx(period)]
     try:
-        L, s = build_refund_section(t0, t1)
-        lines += L
+        b, s = build_refund_blocks(t0, t1)
+        blocks += b
         stats.update(s)
     except Exception as e:
-        lines.append(f"*1) 반품·환불* — 조회 실패 ({type(e).__name__})")
+        blocks.append(sec(f"*🔄 반품·환불* — 조회 실패 ({type(e).__name__})"))
         stats["refund_error"] = type(e).__name__
-    lines.append("")
+    blocks.append(DIV)
     try:
-        L, s = build_cs_section(t0, t1)
-        lines += L
+        b, s = build_cs_blocks(t0, t1)
+        blocks += b
         stats.update(s)
     except Exception as e:
-        lines.append(f"*2) 고객 CS* — 조회 실패 ({type(e).__name__})")
+        blocks.append(sec(f"*💬 고객 CS* — 조회 실패 ({type(e).__name__})"))
         stats["cs_error"] = type(e).__name__
 
-    parts = chunks(lines)
+    fallback = (f"TikTok Shop US 데일리 리포트 — 반품 {stats.get('return_orders', '?')}건 · "
+                f"취소 {stats.get('cancels', '?')}건 · CS {stats.get('cs_conversations', '?')}건")
+    msgs = split_messages(blocks)
     if dry:
-        print("\n\n----- (다음 메시지) -----\n\n".join(parts))
+        for m in msgs:
+            print(render_text(m))
+        print("\n블록 수:", len(blocks), "| 최대 섹션 글자:", max(len(b.get("text", {}).get("text", "")) for b in blocks))
     else:
-        for i, p in enumerate(parts):
-            worker("/report/notify", {"text": p if i == 0 else f"_(이어서 {i + 1}/{len(parts)})_\n" + p})
+        for i, m in enumerate(msgs):
+            res = worker("/report/notify", {"text": fallback, "blocks": m})
+            if res.get("slack") != 200:  # 블록 형식이 거부되면 글자 형식으로 다시 보냄
+                print("블록 전송 실패", res.get("slack"), "→ 텍스트로 재전송")
+                res = worker("/report/notify", {"text": render_text(m)[:39000]})
+                if res.get("slack") != 200:
+                    raise RuntimeError(f"slack status {res.get('slack')}")
             time.sleep(1)
-    print("요약(건수만):", json.dumps(stats), "| 슬랙 메시지", len(parts), "개")
+    print("요약(건수만):", json.dumps(stats), "| 슬랙 메시지", len(msgs), "개")
     if "refund_error" in stats and "cs_error" in stats:
         sys.exit(1)
 

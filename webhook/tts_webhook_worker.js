@@ -360,8 +360,10 @@ async function handleReport(request, env, path) {
     const url = body.channel === "cs" && env.SLACK_CS_WEBHOOK_URL ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
     if (!url) return json({ error: "no_slack_url" }, 500);
     const r = await fetch(String(url).trim(), { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ text: String(body.text || "") }) });
-    return json({ slack: r.status });
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(Array.isArray(body.blocks) && body.blocks.length
+        ? { text: String(body.text || ""), blocks: body.blocks } : { text: String(body.text || "") }) });
+    return json({ slack: r.status, detail: r.status === 200 ? undefined : (await r.text()).slice(0, 200) });
   }
   return json({ error: "unknown" }, 404);
 }
