@@ -1,0 +1,17 @@
+name: Daily CS & Refund Report (슬랙 #orders)
+on:
+  schedule:
+    - cron: '5 0 * * *'   # 매일 09:05 KST (00:05 UTC) — 최근 24시간
+  workflow_dispatch: {}
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: claude/bypass-sheets-timeout-8nw21 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install requests gspread google-auth
+      - run: echo '${{ secrets.TOKENS_JSON }}' > tokens.json
+      - run: python daily_cs_refund_report.py
