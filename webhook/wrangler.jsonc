@@ -14,9 +14,11 @@
     "TTS_SHOP_CIPHER": "TTP_uE19hAAAAADx5Flb4Y_fjmWFiQfOEyTT",
     // 실제 알림으로 서명 확인 완료(2026-11-30) → 서명 불일치 요청은 거부
     "VERIFY_MODE": "enforce",
-    // 슬랙으로 안 보낼 타입: 1=주문 상태(양 많음), 2=Reverse(11·12와 중복), 13=CS 상담원 입장/퇴장
-    "SKIP_TYPES": "1,2,13",
+    // 실시간 슬랙 제외: 1=주문 상태, 2·11·12=반품·취소(데일리 리포트로 대체), 13=상담원 입장/퇴장, 14=CS(기록만, 데일리 리포트)
+    "SKIP_TYPES": "1,2,11,12,13,14",
     // 같은 건 후속 단계 중 안 보낼 상태 (취소 '완료'는 '승인'과 중복)
     "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE"
-  }
+  },
+  // 고객 CS 메시지 기록용 DB (배포 시 자동 생성)
+  "d1_databases": [ { "binding": "DB", "database_name": "dalba-cs-log" } ]
 }

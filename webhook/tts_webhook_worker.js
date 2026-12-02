@@ -13,6 +13,7 @@
  *      TTS_REFRESH_TOKEN  샵 refresh token (없으면 주문 상세 없이 기본 알림만)
  *      SLACK_CS_WEBHOOK_URL (선택) 고객 CS 메시지만 따로 받을 슬랙 채널 주소
  *    wrangler.jsonc vars: TTS_APP_KEY, TTS_SHOP_CIPHER, VERIFY_MODE, SKIP_TYPES, SKIP_STATUSES
+ *    D1(DB): 고객 CS 메시지 기록 → GitHub Actions 데일리 리포트가 /report/cs-log 로 조회
  */
 
 const TYPE_NAMES = {
@@ -275,10 +276,37 @@ async function seen(id) {
   return false;
 }
 
+// ───────── CS 메시지 기록 (D1, 데일리 리포트용) ─────────
+let dbReady = false;
+async function ensureDb(env) {
+  if (dbReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS cs_messages (
+    message_id TEXT PRIMARY KEY, conversation_id TEXT, create_time INTEGER,
+    role TEXT, msg_type TEXT, text TEXT, visible INTEGER)`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_cs_time ON cs_messages(create_time)").run();
+  dbReady = true;
+}
+
+async function logCs(env, evt) {
+  if (!env.DB) return;
+  const d = evt.data || {};
+  if (d.is_visible === false) return; // 숨김 시스템 메시지는 기록 안 함
+  await ensureDb(env);
+  const role = String((d.sender || {}).role || "");
+  await env.DB.prepare(`INSERT OR IGNORE INTO cs_messages
+      (message_id, conversation_id, create_time, role, msg_type, text, visible) VALUES (?,?,?,?,?,?,?)`)
+    .bind(String(d.message_id || evt.tts_notification_id || crypto.randomUUID()),
+      String(d.conversation_id || ""), Number(d.create_time || evt.timestamp || 0),
+      role, String(d.type || ""), csSummary(d).slice(0, 4000), 1).run();
+}
+
 async function forward(env, evt, verified) {
   // 슬랙 없이도 Cloudflare 대시보드 > Worker > Logs 에서 수신 여부 확인 가능 (비공개 로그)
   console.log(JSON.stringify({ type: evt.type, verified,
     order_id: (evt.data || {}).order_id || null, id: evt.tts_notification_id || null }));
+  if (Number(evt.type) === 14) {
+    try { await logCs(env, evt); } catch (e) { console.log("cs log err", e.message); }
+  }
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (skip.includes(String(evt.type))) return "skipped_type";
   // 같은 건의 후속 단계 알림 줄이기 (예: 취소 '완료'는 '승인' 알림과 중복)
@@ -306,6 +334,38 @@ async function forward(env, evt, verified) {
   return `HTTP ${r.status} ${t}`;
 }
 
+// ───────── 데일리 리포트용 엔드포인트 ─────────
+// 서명: x-report-sign = HMAC-SHA256(app_secret, app_key + body)  (GitHub Actions만 호출)
+async function handleReport(request, env, path) {
+  const raw = await request.text();
+  const sig = request.headers.get("x-report-sign") || "";
+  const expected = env.TTS_APP_SECRET
+    ? await hmacHex(env.TTS_APP_SECRET, (env.TTS_APP_KEY || "") + raw) : "";
+  if (!expected || !safeEqual(expected, sig.trim().toLowerCase())) {
+    return new Response("invalid signature", { status: 401 });
+  }
+  const body = JSON.parse(raw || "{}");
+  const json = (o, status = 200) => new Response(JSON.stringify(o), {
+    status, headers: { "content-type": "application/json" } });
+  if (path === "/report/cs-log") {
+    if (!env.DB) return json({ error: "no_db" }, 500);
+    await ensureDb(env);
+    const r = await env.DB.prepare(`SELECT message_id, conversation_id, create_time, role, msg_type, text
+        FROM cs_messages WHERE create_time >= ? AND create_time < ? ORDER BY conversation_id, create_time`)
+      .bind(Number(body.from || 0), Number(body.to || 0)).all();
+    const first = await env.DB.prepare("SELECT MIN(create_time) AS t FROM cs_messages").first();
+    return json({ rows: r.results || [], logging_since: first ? first.t : null });
+  }
+  if (path === "/report/notify") {
+    const url = body.channel === "cs" && env.SLACK_CS_WEBHOOK_URL ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
+    if (!url) return json({ error: "no_slack_url" }, 500);
+    const r = await fetch(String(url).trim(), { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ text: String(body.text || "") }) });
+    return json({ slack: r.status });
+  }
+  return json({ error: "unknown" }, 404);
+}
+
 // 점검용: 설정이 들어있는지 '있다/없다'만 공개 (값은 절대 노출하지 않음)
 function health(env) {
   const slack = String(env.SLACK_WEBHOOK_URL || "").trim();
@@ -319,6 +379,7 @@ function health(env) {
     slack_url_format_ok: slack.startsWith("https://hooks.slack.com/"),
     verify_mode: env.VERIFY_MODE || "enforce",
     skip_types: env.SKIP_TYPES || "",
+    cs_db: !!env.DB,
   };
 }
 
@@ -331,6 +392,8 @@ export default {
       }
       return new Response("ok", { status: 200 }); // 상태 확인용
     }
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/report/")) return handleReport(request, env, path);
     const raw = await request.text();
     const verified = await verify(env, raw, request.headers.get("Authorization"));
     const mode = (env.VERIFY_MODE || "enforce").toLowerCase();
