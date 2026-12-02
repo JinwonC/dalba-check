@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/lang";
+import { payFields } from "@/lib/template";
 import { getDeal, now, type Deal } from "@/lib/deals";
 import { bridgeConfigured } from "@/lib/bridge";
 import { sheetConfigured } from "@/lib/sheets";
@@ -31,7 +32,8 @@ export default async function Batch({ searchParams }: { searchParams: Promise<Se
   const skipped = deals.filter((d) => why(d));
   const items: BatchItem[] = ok.map((d) => ({
     id: d.id,
-    fields: d.fields,
+    // With the amount to pay, if a manager adjusted it.
+    fields: payFields(d),
     videos: (d.videos ?? []).map((v) => ({ url: v.url, at: v.at })),
     already: kind === "stamp" ? !!d.stamp_requested_at : !!d.payment_requested_at,
     folder: d.folder || "",

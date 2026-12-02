@@ -3,6 +3,9 @@ import { invoiceLine, isLive, itemsOf, money, totalVideos, type Fields } from ".
 // Text for the internal work-request sheet ("요청 업무 내용" column). Pure, so
 // the form can preview exactly what will be written.
 
+/** "$800 (조정, 원 계약 $1,000)" when a manager adjusted the amount; otherwise just the fee. */
+const fee = (f: Fields) => (f.adjustedFrom !== undefined && f.adjustedFrom !== f.fee ? `${money(f.fee, f.currency)} (조정, 원 계약 ${money(f.adjustedFrom, f.currency)})` : money(f.fee, f.currency));
+
 export const REQUEST_KINDS = ["지출결의서 상신", "계약서 상신"] as const;
 
 /** "11월" or "11~12월" from the contract's start and end dates. */
@@ -27,13 +30,13 @@ export function requestText(f: Fields, opts: { purpose: string; expected?: strin
     .join(", ");
   const months = contractMonths(f);
   if (isLive(f)) {
-    const liveTerms = [`틱톡샵 라이브 ${f.hours || 0}시간`, `비용 ${money(f.fee, f.currency)} (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})`];
+    const liveTerms = [`틱톡샵 라이브 ${f.hours || 0}시간`, `비용 ${fee(f)} (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})`];
     if (Number(f.commissionPct) > 0) liveTerms.push(`커미션 ${f.commissionPct}%`);
     const out = [`${months} 라이브 송금 1건 요청`.trim(), "", `1. ${f.handle} 계약기간: ${months} | 계약 조건: ${liveTerms.join(", ")} | 추진 목적 및 기대효과: ${opts.purpose.trim() || "-"}`];
     if (opts.expected) out.push(`송금 예상일: ${opts.expected}`);
     return out.join("\n");
   }
-  const terms = [`틱톡샵 영상 ${totalVideos(f)}개`, `비용 ${money(f.fee, f.currency)}`];
+  const terms = [`틱톡샵 영상 ${totalVideos(f)}개`, `비용 ${fee(f)}`];
   if (Number(f.commissionPct) > 0) terms.push(`커미션 ${f.commissionPct}%`);
   const lines = [
     `${months} ${products} 송금 1건 요청`.trim(),
@@ -62,17 +65,17 @@ export function termsLine(f: Fields): string {
   if (f.invoiceOnly) {
     // No agreement: say what the invoice is for instead of contract terms.
     const what = isLive(f) ? `라이브 ${f.hours || 0}시간 (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})` : invoiceLine(f);
-    const parts = [`인보이스: ${what}`, `비용 ${money(f.fee, f.currency)}`];
+    const parts = [`인보이스: ${what}`, `비용 ${fee(f)}`];
     if (months) parts.unshift(`기간: ${months}`);
     if (!isLive(f) && productsOf(f)) parts.push(`제품: ${productsOf(f)}`);
     return parts.join(" | ");
   }
   if (isLive(f)) {
-    const live = [`틱톡샵 라이브 ${f.hours || 0}시간`, `비용 ${money(f.fee, f.currency)} (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})`];
+    const live = [`틱톡샵 라이브 ${f.hours || 0}시간`, `비용 ${fee(f)} (시간당 ${money(Number(f.hourlyRate) || 0, f.currency)})`];
     if (Number(f.commissionPct) > 0) live.push(`커미션 ${f.commissionPct}%`);
     return `계약기간: ${months} | 계약 조건: ${live.join(", ")}`;
   }
-  const terms = [`틱톡샵 영상 ${totalVideos(f)}개`, `비용 ${money(f.fee, f.currency)}`];
+  const terms = [`틱톡샵 영상 ${totalVideos(f)}개`, `비용 ${fee(f)}`];
   if (Number(f.commissionPct) > 0) terms.push(`커미션 ${f.commissionPct}%`);
   return `계약기간: ${months} | 계약 조건: ${terms.join(", ")} | 제품: ${productsOf(f)}`;
 }

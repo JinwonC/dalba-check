@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { checkHome, handleKey } from "@/lib/creators";
 import { linkToken, listDeals, type Summary } from "@/lib/deals";
-import { isLive, money } from "@/lib/template";
+import { isLive, money, payAmount } from "@/lib/template";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "d'Alba · your work with us", referrer: "no-referrer", robots: { index: false, follow: false } };
@@ -123,7 +123,7 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
                   <span className="home-title">
                     {d.fields.invoiceOnly ? "Invoice" : isLive(d.fields) ? "Livestream agreement" : "Video agreement"}
                     {d.fields.product && !d.fields.invoiceOnly ? ` · ${d.fields.product}` : ""}
-                    <span className="muted"> · {money(d.fields.fee, d.fields.currency)}</span>
+                    <span className="muted"> · {money(payAmount(d), d.fields.currency)}</span>
                   </span>
                   <span className="home-meta">
                     <span className={`pill ${stageOf(d).tone}`}>{stageOf(d).label}</span>
@@ -169,7 +169,7 @@ export default async function CreatorHome({ params }: { params: Promise<{ handle
                     {d.campaign ? `${d.campaign} · ` : ""}
                     {d.fields.invoiceOnly ? "Invoice" : isLive(d.fields) ? "Livestream agreement" : "Video agreement"}
                     {d.fields.product && !d.fields.invoiceOnly ? ` · ${d.fields.product}` : ""}
-                    <span className="muted"> · {money(d.fields.fee, d.fields.currency)}</span>
+                    <span className="muted"> · {money(payAmount(d), d.fields.currency)}</span>
                   </span>
                   <span className="home-meta">
                     <span className="pill pill-ok">Completed</span>

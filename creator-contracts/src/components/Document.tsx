@@ -174,13 +174,26 @@ export function InvoiceDoc({
   billing,
   invoiceNumber,
   issueDate,
+  adjustReason,
 }: {
   fields: Fields;
   billing: Billing;
   invoiceNumber?: string | null;
   issueDate?: string | Date | null;
+  adjustReason?: string;
 }) {
+  // `fields` may carry an adjusted amount to pay; the line item keeps the signed amount and the adjustment is its own row.
   const total = money(fields.fee, fields.currency);
+  const adjusted = fields.adjustedFrom !== undefined && fields.adjustedFrom !== fields.fee;
+  const line = adjusted ? money(fields.adjustedFrom!, fields.currency) : total;
+  const diff = adjusted ? fields.fee - fields.adjustedFrom! : 0;
+  const adjustRow = (span: number) =>
+    adjusted && (
+      <tr className="inv-adjust">
+        <td colSpan={span}>Adjustment{adjustReason ? `: ${adjustReason}` : ""}</td>
+        <td>{`${diff < 0 ? "-" : "+"}${money(Math.abs(diff), fields.currency)}`}</td>
+      </tr>
+    );
   return (
     <article className="doc invoice">
       <Letterhead />
@@ -224,8 +237,9 @@ export function InvoiceDoc({
               <td>{periodText(fields)}</td>
               <td>{fields.hours || 0}</td>
               <td>{money(Number(fields.hourlyRate) || 0, fields.currency)}</td>
-              <td>{total}</td>
+              <td>{line}</td>
             </tr>
+            {adjustRow(4)}
           </tbody>
           <tfoot>
             <tr>
@@ -245,8 +259,9 @@ export function InvoiceDoc({
           <tbody>
             <tr>
               <td>{invoiceLine(fields)}</td>
-              <td>{total}</td>
+              <td>{line}</td>
             </tr>
+            {adjustRow(1)}
           </tbody>
           <tfoot>
             <tr>

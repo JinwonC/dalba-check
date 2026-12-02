@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { decryptJson } from "./crypto";
 import { listKeys, mutate, readText, remove, removePrefix } from "./store";
-import { customCount, itemsOf, type Billing, type Clause, type Fields, type Signature } from "./template";
+import { customCount, itemsOf, type Adjust, type Billing, type Clause, type Fields, type Signature } from "./template";
 
 // Storage layout (private store):
 //   deals/<id>.json   full deal document, including its activity log
@@ -206,6 +206,8 @@ export type Deal = Stamps & {
   secret: string; // second half of the creator link
   manager: string;
   manager_email?: string;
+  /** Amount to pay when a manager changed it after signing; the signed agreement and its fee are untouched. */
+  adjust?: Adjust;
   /** Email the creator gave when signing; updates about drafts and payment go here. */
   contact_email?: string;
   /** Campaign this deal belongs to, e.g. a product launch. Free text; can be set or changed at any stage. */
@@ -235,6 +237,7 @@ export type Summary = Stamps & {
   manager: string;
   manager_email?: string;
   campaign?: string;
+  adjust?: Adjust;
   fields: Fields;
   /** Drafts waiting for the manager's review, for the list's review queue. */
   reviews: ReviewItem[];

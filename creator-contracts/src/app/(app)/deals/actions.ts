@@ -14,7 +14,7 @@ import { ensureCreator, homePath, resetCreatorCode } from "@/lib/creators";
 import { notifyCreator } from "@/lib/notify";
 import { origin } from "@/lib/url";
 import { after } from "next/server";
-import { defaultFields, joinNames, liveFee, type Clause, type Fields, type Item } from "@/lib/template";
+import { defaultFields, joinNames, liveFee, money, payFields, type Clause, type Fields, type Item } from "@/lib/template";
 
 function cleanFields(input: Partial<Fields>): Fields {
   const d = defaultFields();
@@ -327,7 +327,7 @@ export async function setPaymentRequest(id: string, input: TransferInput): Promi
     if (!d.content_done_at) return { error: "Confirm the content is complete first." };
     if (d.paid_at) return { error: "This deal is already marked as paid." };
     const first = !d.payment_requested_at;
-    text = requestText(d.fields, { purpose, expected: exp, videos: (d.videos ?? []).map((v) => v.url) });
+    text = requestText(payFields(d), { purpose, expected: exp, videos: (d.videos ?? []).map((v) => v.url) });
     alreadyOnSheet = !!d.request?.sheet_at;
     d.payment_requested_at = req;
     d.payment_expected = exp;
@@ -374,8 +374,43 @@ export async function markPaid(id: string) {
   await tellCreator(id, "paid");
 }
 
+/**
+ * Change the amount to pay on a signed deal (or, with null, go back to the signed fee). The signed
+ * agreement is untouched; the invoice and the transfer request use the new amount. No creator
+ * confirmation is needed, but they are told.
+ */
+export async function adjustFee(id: string, amount: number | null, rawReason: string): Promise<{ error: string } | { ok: true }> {
+  const user = await requireUser();
+  const { t } = await getT();
+  const reason = String(rawReason || "").trim().slice(0, 200);
+  if (amount !== null) {
+    if (!Number.isFinite(amount) || amount < 0 || amount > 10_000_000) return { error: t("Enter the new amount to pay.") };
+    if (!reason) return { error: t("Enter the reason for the change.") };
+  }
+  let line = "";
+  const res = await updateDeal(id, user.name, (d) => {
+    if (!d.signed_at) return { error: "The creator has not signed yet." };
+    if (d.paid_at) return { error: "This deal is already marked as paid." };
+    if (amount === null || Math.round(amount * 100) === Math.round(d.fields.fee * 100)) {
+      if (!d.adjust) return null;
+      d.adjust = undefined;
+      line = `${money(d.fields.fee, d.fields.currency)} (back to the signed amount)`;
+      return { event: "fee_adjusted", detail: line };
+    }
+    const next = Math.round(amount * 100) / 100;
+    d.adjust = { amount: next, reason, at: now(), by: user.name };
+    line = `${money(d.fields.fee, d.fields.currency)} → ${money(next, d.fields.currency)}: ${reason}`;
+    return { event: "fee_adjusted", detail: line };
+  });
+  if ("error" in res) return { error: t(res.error) };
+  if (line) await tellCreator(id, "adjusted", line);
+  revalidatePath("/");
+  revalidatePath(`/deals/${id}`);
+  return { ok: true };
+}
+
 /** Email the creator about a step, after the response has gone out. Uses the email they gave when signing. */
-async function tellCreator(id: string, kind: "feedback" | "approved" | "paid", detail?: string) {
+async function tellCreator(id: string, kind: "feedback" | "approved" | "paid" | "adjusted", detail?: string) {
   const base = await origin();
   after(async () => {
     const deal = await getDeal(id);

@@ -111,10 +111,16 @@ export type PdfInput = {
   invoiceNumber: string | null;
   issueDate: Date | null;
   dealId: string;
+  /** Amount to pay when it differs from the signed fee, with the reason shown on the invoice. */
+  adjust?: { amount: number; reason: string } | null;
 };
 
-function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate, dealId }: PdfInput) {
-  const total = money(fields.fee, fields.currency);
+function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate, dealId, adjust }: PdfInput) {
+  // The agreement pages always use the signed fee; only the invoice total follows an adjustment.
+  const signedFee = money(fields.fee, fields.currency);
+  const adjusted = !!adjust && adjust.amount !== fields.fee;
+  const total = adjusted ? money(adjust!.amount, fields.currency) : signedFee;
+  const diff = adjusted ? adjust!.amount - fields.fee : 0;
   return (
     <Document title={`d'Alba x ${fields.handle} ${fields.invoiceOnly ? "invoice" : "agreement"}`} author={CLIENT_NAME}>
       {!fields.invoiceOnly && (
@@ -223,8 +229,17 @@ function DealPdf({ fields, clauses, billing, signature, invoiceNumber, issueDate
           {isLive(fields) && <Text style={s.cp}>{periodText(fields)}</Text>}
           {isLive(fields) && <Text style={s.cq}>{fields.hours || 0}</Text>}
           {isLive(fields) && <Text style={s.cq}>{money(Number(fields.hourlyRate) || 0, fields.currency)}</Text>}
-          <Text style={s.c3}>{total}</Text>
+          <Text style={s.c3}>{signedFee}</Text>
         </View>
+        {adjusted && (
+          <View style={s.invRow}>
+            <Text style={s.c1}>Adjustment{adjust!.reason ? `: ${adjust!.reason}` : ""}</Text>
+            {isLive(fields) && <Text style={s.cp}> </Text>}
+            {isLive(fields) && <Text style={s.cq}> </Text>}
+            {isLive(fields) && <Text style={s.cq}> </Text>}
+            <Text style={s.c3}>{`${diff < 0 ? "-" : "+"}${money(Math.abs(diff), fields.currency)}`}</Text>
+          </View>
+        )}
         <View style={{ flexDirection: "row", paddingVertical: 8, paddingHorizontal: 4 }}>
           <Text style={[s.c1, s.b, { textAlign: "right", paddingRight: 16 }]}>TOTAL DUE</Text>
           <Text style={[s.c3, s.b, { borderBottomWidth: 0.75, borderColor: "#888" }]}>{total}</Text>

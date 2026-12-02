@@ -7,7 +7,7 @@ import CampaignDelete from "@/components/CampaignDelete";
 import NavSelect from "@/components/NavSelect";
 import { deleteDeals } from "./deals/actions";
 import { STAGE_LABEL, campaignNames, daysSince, isDone, linkToken, listDeals, nextAction, stageOf, stepsDone, transferOverdue, waitingSince, type Stage, type Summary } from "@/lib/deals";
-import { isLive, itemsOf, money } from "@/lib/template";
+import { isLive, itemsOf, money, payAmount } from "@/lib/template";
 import { fmtDate } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
 import { origin } from "@/lib/url";
@@ -73,7 +73,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       const contract = (d: Summary) => d.signed_at ?? d.sent_at ?? d.created_at;
       if (sort === "date") return contract(b).localeCompare(contract(a));
       if (sort === "wait") return waitingSince(a).localeCompare(waitingSince(b));
-      if (sort === "fee") return (b.fields.fee || 0) - (a.fields.fee || 0);
+      if (sort === "fee") return (payAmount(b) || 0) - (payAmount(a) || 0);
       // Default: things you must do first, then whatever has been waiting longest.
       return Number(mine(b)) - Number(mine(a)) || waitingSince(a).localeCompare(waitingSince(b));
     });
@@ -178,7 +178,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <p className="camp-summary">
           <strong>{camp}</strong> · {t("{n} agreements", { n: scoped.length })} · {t("{n} creators", { n: new Set(scoped.map((d) => d.fields.handle.toLowerCase())).size })} · {t("Total fee")}{" "}
           {(["USD", "GBP", "EUR"] as const)
-            .map((cur) => [cur, scoped.filter((d) => !d.cancelled_at && d.fields.currency === cur).reduce((n, d) => n + (d.fields.fee || 0), 0)] as const)
+            .map((cur) => [cur, scoped.filter((d) => !d.cancelled_at && d.fields.currency === cur).reduce((n, d) => n + (payAmount(d) || 0), 0)] as const)
             .filter(([, sum]) => sum > 0)
             .map(([cur, sum]) => money(sum, cur))
             .join(" + ") || "—"}{" "}
@@ -336,7 +336,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                         </div>
                       )}
                       <div className="muted small">
-                        {money(d.fields.fee, d.fields.currency)}
+                        {money(payAmount(d), d.fields.currency)}
+                        {d.adjust && <span title={d.adjust.reason}> ({t("adjusted")})</span>}
                         {d.fields.commissionPct > 0 && ` + ${d.fields.commissionPct}%`} · {d.fields.country}
                       </div>
                       {contracts > 1 && (

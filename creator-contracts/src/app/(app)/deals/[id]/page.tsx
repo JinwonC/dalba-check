@@ -8,7 +8,7 @@ import { ContractDoc, InvoiceDoc } from "@/components/Document";
 import Stepper from "@/components/Stepper";
 import { NO_VIDEOS, STAGE_LABEL, campaignNames, listDeals, billingOf, getDeal, linkToken, nextAction, stageOf, stepsDone, transferOverdue, videoGroups, videoProgress } from "@/lib/deals";
 import VideoFlow from "@/components/VideoFlow";
-import { EMPTY_BILLING, TOLD_MANAGER, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
+import { EMPTY_BILLING, TOLD_MANAGER, payAmount, payFields, clauseState, defaultClauses, isLive, itemsOf, money } from "@/lib/template";
 import { fmtDate, fmtWhen, type Lang, type T } from "@/lib/i18n";
 import { getT } from "@/lib/lang";
 import { origin } from "@/lib/url";
@@ -17,6 +17,7 @@ import PaymentRequest from "@/components/PaymentRequest";
 import StampRequest from "@/components/StampRequest";
 import DriveSave from "@/components/DriveSave";
 import CampaignEdit from "@/components/CampaignEdit";
+import AdjustFee from "@/components/AdjustFee";
 import HomeLink from "@/components/HomeLink";
 import { ensureCreator, homePath } from "@/lib/creators";
 import ClauseChanges from "@/components/ClauseChanges";
@@ -48,6 +49,7 @@ const EVENT_LABEL: Record<string, string> = {
   reassigned: "Manager changed",
   video_added: "Video link added",
   campaign_set: "Campaign changed",
+  fee_adjusted: "Amount to pay changed",
   creator_emailed: "Email sent to the creator",
   creator_email_failed: "Email to the creator failed",
   draft_submitted: "Creator sent a draft",
@@ -128,7 +130,8 @@ export default async function DealPage({ params, searchParams }: { params: Promi
             @{f.handle} {isLive(f) && <span className="kind-tag">LIVE</span>} {inv && <span className="kind-tag kind-inv">INVOICE</span>}
           </h1>
           <p className="muted">
-            {money(f.fee, f.currency)}
+            {money(payAmount(deal), f.currency)}
+            {deal.adjust && ` (${t("adjusted")})`}
             {f.commissionPct > 0 && ` + ${f.commissionPct}% ${t("commission")}`} · {t("{a} to {b}", { a: medDate(f.startDate), b: medDate(f.endDate) })} · {f.country} · {t("Manager")}: {deal.manager}
             {deal.manager_email && ` (${deal.manager_email})`}
             {(deal.contact_email || f.creatorEmail) && ` · ${t("Creator email")}: ${deal.contact_email || f.creatorEmail}`}
@@ -142,6 +145,17 @@ export default async function DealPage({ params, searchParams }: { params: Promi
             )}
           </p>
           <CampaignEdit dealId={id} campaign={deal.campaign ?? ""} campaigns={campaignNames(await listDeals())} />
+          {signed && !cancelled && !deal.paid_at && (
+            <AdjustFee
+              dealId={id}
+              signed={money(f.fee, f.currency)}
+              current={money(payAmount(deal), f.currency)}
+              currency={f.currency}
+              amount={deal.adjust?.amount ?? null}
+              reason={deal.adjust?.reason ?? ""}
+              onSheet={!!deal.request?.sheet_at}
+            />
+          )}
         </div>
         <div className="row">
           <span className="pill pill-neutral">{t(STAGE_LABEL[stage])}</span>
@@ -274,7 +288,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
             <Step lang={lang} done={!!deal.payment_requested_at} current={stage === "transfer"} title={t("4. Request the transfer")} note={deal.payment_requested_at ? t("requested {a} · expected {b}", { a: longDate(deal.payment_requested_at), b: longDate(deal.payment_expected) }) : undefined}>
               <p>
                 {t("Once you have requested the transfer of {amount} internally (invoice {no}), record the date you requested it and the date it is expected to go out.", {
-                  amount: money(f.fee, f.currency),
+                  amount: money(payAmount(deal), f.currency),
                   no: deal.invoice_number ?? "",
                 })}
               </p>
@@ -286,7 +300,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
                   </a>
                 </div>
               )}
-              <PaymentRequest key={deal.folder ?? ""} dealId={id} fields={f} videos={(deal.videos ?? []).map((v) => v.url)} saved={deal.request} folder={deal.folder} sheetOn={sheetConfigured()} />
+              <PaymentRequest key={`${deal.folder ?? ""}:${payAmount(deal)}`} dealId={id} fields={payFields(deal)} videos={(deal.videos ?? []).map((v) => v.url)} saved={deal.request} folder={deal.folder} sheetOn={sheetConfigured()} />
               {!inv && (
                 <ConfirmButton action={undoContentDone.bind(null, id)} className="btn btn-sm btn-ghost" confirm={t("Undo the content confirmation?")}>
                   {t("Undo previous step")}
@@ -433,7 +447,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         </summary>
         <div className="paper-wrap">
           <ContractDoc fields={f} clauses={deal.clauses} billing={billing} signature={deal.signature} />
-          {(billing || inv) && <InvoiceDoc fields={f} billing={billing ?? EMPTY_BILLING} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} />}
+          {(billing || inv) && <InvoiceDoc fields={payFields(deal)} billing={billing ?? EMPTY_BILLING} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} adjustReason={deal.adjust?.reason} />}
         </div>
       </details>
         </>
@@ -450,7 +464,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
               <span className="muted small">{when(e.at)}</span>
               <span>
                 {t(EVENT_LABEL[e.type] ?? e.type)}
-                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_") || e.type.startsWith("creator_email") || e.type === "campaign_set") && <span className="muted small"> · {e.detail}</span>}
+                {e.detail && (e.type === "video_added" || e.type === "video_removed" || e.type.startsWith("draft_") || e.type.startsWith("creator_email") || e.type === "campaign_set" || e.type === "fee_adjusted") && <span className="muted small"> · {e.detail}</span>}
                 <span className="muted small"> · {e.actor}</span>
               </span>
             </li>

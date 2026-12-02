@@ -13,6 +13,7 @@ export async function signedPdfBytes(deal: Deal): Promise<Buffer | null> {
     invoiceNumber: deal.invoice_number,
     issueDate: new Date(deal.signed_at),
     dealId: deal.id,
+    adjust: deal.adjust ?? null,
   });
 }
 

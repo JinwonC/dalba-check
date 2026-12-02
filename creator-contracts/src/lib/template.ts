@@ -34,6 +34,11 @@ export type Fields = {
   fee: number;
   commissionPct: number;
   invoiceDescription: string;
+  /**
+   * Never stored. Set by `payFields` when a manager adjusted the amount to pay, so texts that
+   * show the fee can say what it was adjusted from.
+   */
+  adjustedFrom?: number;
 };
 
 export type Billing = {
@@ -391,3 +396,17 @@ export const TOLD_MANAGER = "To be confirmed (creator told their d'Alba manager)
 /** Bank details a creator paid in the US must give (or mark as told to the manager). */
 export const US_REQUIRED: (keyof Billing)[] = ["bankName", "accountNumber", "routingNumber", "swift"];
 export const isUS = (f: Pick<Fields, "country">) => f.country === "US";
+
+/** The amount actually to be paid when it differs from the signed fee (for example, fewer videos delivered). */
+export type Adjust = { amount: number; reason: string; at: string; by: string };
+
+/** What will be paid: the adjusted amount if a manager set one, otherwise the signed fee. */
+export const payAmount = (d: { fields: Pick<Fields, "fee">; adjust?: Adjust | null }) => d.adjust?.amount ?? d.fields.fee;
+
+/**
+ * The deal fields with the fee replaced by the amount to pay. Use for the invoice, the transfer
+ * request text and lists; the agreement itself always shows the signed fields.
+ */
+export function payFields(d: { fields: Fields; adjust?: Adjust | null }): Fields {
+  return d.adjust ? { ...d.fields, fee: d.adjust.amount, adjustedFrom: d.fields.fee } : d.fields;
+}

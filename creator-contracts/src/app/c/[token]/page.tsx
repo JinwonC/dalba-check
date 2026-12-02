@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { billingOf, draftPrefix, getDealByToken, updateDeal, videoGroups, videoProgress } from "@/lib/deals";
-import { isInvoiceOnly, isLive, longDate } from "@/lib/template";
+import { isInvoiceOnly, isLive, longDate, money, payFields } from "@/lib/template";
 import VideoFlow from "@/components/VideoFlow";
 import { LangProvider } from "@/components/Lang";
 import { publishVideo, submitDraft, withdrawDraft, withdrawVideo } from "./actions";
@@ -97,6 +97,16 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
           </LangProvider>
         </section>
         )}
+        {deal.adjust && (
+          <div className="card adjust-note">
+            <strong>Payment amount updated</strong>
+            <p>
+              {money(deal.fields.fee, deal.fields.currency)} → <b>{money(deal.adjust.amount, deal.fields.currency)}</b>
+              {deal.adjust.reason ? ` · ${deal.adjust.reason}` : ""}
+            </p>
+            <p className="small muted">The updated invoice is below. If this looks wrong, contact your d&apos;Alba manager ({deal.manager}).</p>
+          </div>
+        )}
         <details className="card">
           <summary>
             <h2>{inv ? "Your invoice" : "Your signed agreement and invoice"}</h2>
@@ -108,7 +118,7 @@ export default async function CreatorPage({ params, searchParams }: { params: Pr
           </p>
           <div className="paper-wrap">
             <ContractDoc fields={deal.fields} clauses={deal.clauses} billing={billing} signature={deal.signature} />
-            <InvoiceDoc fields={deal.fields} billing={billing} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} />
+            <InvoiceDoc fields={payFields(deal)} billing={billing} invoiceNumber={deal.invoice_number} issueDate={deal.signed_at} adjustReason={deal.adjust?.reason} />
           </div>
         </details>
       </Shell>

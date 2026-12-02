@@ -64,13 +64,14 @@ export async function notifyDraft(opts: { to: string; manager: string; handle: s
  * the manager has no staff account. Never throws: a failed email must not undo
  * the action that triggered it.
  */
-export async function notifyCreator(opts: { managerEmail?: string; manager: string; to?: string; handle: string; kind: "feedback" | "approved" | "paid"; homeUrl: string; detail?: string }): Promise<"sent" | "off" | "failed"> {
+export async function notifyCreator(opts: { managerEmail?: string; manager: string; to?: string; handle: string; kind: "feedback" | "approved" | "paid" | "adjusted"; homeUrl: string; detail?: string }): Promise<"sent" | "off" | "failed"> {
   const account = findByEmail(opts.managerEmail);
   const to = String(opts.to || "").trim();
   if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return "off";
   const copy = {
     feedback: { subject: "d'Alba: feedback on your draft", line: "We reviewed your draft and left feedback. Please open your page, check the notes on the video, and upload a new version in the same video card." },
     approved: { subject: "d'Alba: your draft is approved", line: "Your draft is approved. Please post the video, then open your page and enter the video link and its Spark code." },
+    adjusted: { subject: "d'Alba: your payment amount was updated", line: "The amount to be paid for this work was updated. The new amount and the reason are below, and the updated invoice is on your page. If something looks wrong, reply to this email." },
     paid: { subject: "d'Alba: your payment has been sent", line: "Your payment has been sent. It can take a few business days to arrive, depending on your bank." },
   }[opts.kind];
   const html = `<p>Hi @${esc(opts.handle)},</p>

@@ -4,6 +4,21 @@
 export type Lang = "ko" | "en";
 
 const KO: Record<string, string> = {
+  // amount to pay changed after signing
+  "Amount to pay": "지급 금액",
+  "adjusted from the signed {amount}": "서명 금액 {amount}에서 조정됨",
+  "Adjust the amount": "금액 조정",
+  Change: "변경",
+  "New amount to pay ({currency})": "새 지급 금액 ({currency})",
+  "Reason (shown on the invoice, in English)": "사유 (인보이스에 표시됨, 영어로 작성)",
+  "The signed agreement stays as it is. The invoice shows the signed amount, this adjustment and the new total; the creator sees it on their page and gets an email.": "서명된 계약서는 그대로 둡니다. 인보이스에는 서명 금액, 조정 금액, 새 합계가 표시되고, 크리에이터 페이지에 보이며 메일도 갑니다.",
+  "The transfer request already on the sheet is not changed: update that row yourself.": "이미 시트에 올라간 송금 요청 줄은 바뀌지 않으니 직접 고쳐야 합니다.",
+  "Save the new amount": "새 금액 저장",
+  "Back to the signed amount": "서명 금액으로 되돌리기",
+  adjusted: "조정됨",
+  "Enter the new amount to pay.": "새 지급 금액을 입력하세요.",
+  "Enter the reason for the change.": "변경 사유를 입력하세요.",
+  "Amount to pay changed": "지급 금액 변경",
   "Where it stands": "현재 상태",
   "Sent {date}": "{date} 링크 발송",
   "Opened, not signed": "열람함, 서명 전",

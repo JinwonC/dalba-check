@@ -756,3 +756,11 @@ summary.sgroup-head::-webkit-details-marker { display: none; }
 summary.sgroup-head::before { content: "▾"; color: var(--muted); font-size: 12px; width: 12px; }
 details.sgroup:not([open]) > summary.sgroup-head::before { content: "▸"; }
 details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+
+/* Amount to pay, adjusted after signing */
+.adjust { margin-top: 6px; }
+.adjust-line { margin: 0; font-size: 13px; }
+.adjust-form { display: grid; gap: 8px; max-width: 520px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.adjust-note { border-left: 4px solid var(--yellow); }
+.adjust-note p { margin: 4px 0 0; }
+.doc .inv-adjust td { font-style: italic; }
