@@ -1,0 +1,107 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>d'Alba 크리에이터 계약 사용 흐름</title>
+<style>
+:root{--bg:#f9f9f7;--ink:#141414;--muted:#6f6c62;--line:#e3e1d8;--yellow:#f2c029;--wash:#fbefc4}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.board{padding:44px 48px 56px;width:max-content}
+header h1{margin:0;font-size:34px;letter-spacing:-.03em} header p{margin:6px 0 0;color:var(--muted);font-size:16px}
+.legend{display:flex;gap:18px;margin:16px 0 26px;font-size:14px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;font-weight:700} .dot{width:14px;height:14px;border-radius:4px;display:inline-block}
+.dot.b{background:var(--ink)} .dot.c{background:var(--yellow)}
+.grid{display:grid;grid-template-columns:120px repeat(16,430px);position:relative}
+.phases{display:contents}
+.phase{grid-row:1;margin:0 6px 18px;padding:8px 14px;border-radius:10px;background:#fff;border:1px solid var(--line);font-weight:800;font-size:15px;display:flex;gap:10px;align-items:center}
+.phase b{background:var(--ink);color:#fff;border-radius:6px;padding:1px 8px;font-size:12px}
+.lane{grid-column:1;display:flex;align-items:center;justify-content:center;font-weight:900;letter-spacing:.14em;font-size:15px;border-radius:12px;margin-right:16px;writing-mode:vertical-rl;text-orientation:mixed}
+.lane.b{grid-row:2;background:var(--ink);color:#fff;margin-bottom:0} .lane.c{grid-row:4;background:var(--yellow)}
+.lanebg{grid-column:2/-1;border-radius:14px} .lanebg.b{grid-row:2;background:#fff;border:1px solid var(--line)} .lanebg.c{grid-row:4;background:var(--wash);border:1px solid #ecd98a}
+.railbg{grid-column:2/-1;grid-row:3;height:64px;position:relative} .railbg::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:3px solid var(--ink)}
+.col{grid-row:2/5;display:grid;grid-template-rows:subgrid;position:relative;padding:0 10px}
+.slot{display:flex;flex-direction:column;gap:10px;padding:18px 6px} .slot.top{justify-content:flex-end} 
+.rail{height:64px;position:relative;display:flex;align-items:center;justify-content:center}
+.num{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:16px;z-index:2;border:3px solid var(--ink)}
+.brand .num{background:var(--ink);color:#fff} .creator .num{background:var(--yellow);color:var(--ink)}
+.stem{position:absolute;left:50%;width:0;border-left:3px dashed var(--ink);height:26px} .stem.up{bottom:50%;margin-bottom:19px;top:-8px;height:auto} .stem.down{top:50%;margin-top:19px;bottom:-8px;height:auto}
+.arrow{position:absolute;right:-9px;top:50%;width:0;height:0;border-left:11px solid var(--ink);border-top:7px solid transparent;border-bottom:7px solid transparent;transform:translateY(-50%);z-index:2}
+.shot{margin:0;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:0 6px 18px rgba(20,20,20,.08)}
+.shot img{display:block;width:100%}
+.shot.wide{border-radius:10px} .shot.wide img{height:auto}
+.shot.phone{width:236px;border-radius:26px;border:6px solid var(--ink);margin:0 auto} .shot.phone img{height:auto}
+.cap h3{margin:0 0 3px;font-size:18px;letter-spacing:-.01em} .cap p{margin:0;font-size:14px;color:#45413c;line-height:1.5}
+.creator .cap{text-align:left}
+footer{margin-top:22px;font-size:13px;color:var(--muted)}
+</style></head><body><div class="board">
+<header><h1>d'Alba 크리에이터 계약 · 사용 흐름</h1><p>위쪽은 브랜드(매니저)가 하는 일, 아래쪽은 크리에이터가 하는 일입니다. 번호 순서대로 따라가면 됩니다.</p></header>
+<div class="legend"><span class="chip"><span class="dot b"></span>BRAND · 매니저 화면 (한국어)</span><span class="chip"><span class="dot c"></span>CREATOR · 크리에이터 화면 (영어, 휴대폰)</span></div>
+<div class="grid">
+<div class="phase" style="grid-column:2/10"><b>1</b>계약 · 서명</div><div class="phase" style="grid-column:10/11"><b>2</b>날인</div><div class="phase" style="grid-column:11/16"><b>3</b>콘텐츠</div><div class="phase" style="grid-column:16/18"><b>4</b>송금</div>
+<div class="lane b">BRAND</div><div class="lanebg b"></div>
+<div class="railbg"></div>
+<div class="lane c">CREATOR</div><div class="lanebg c"></div>
+<div class="col brand" style="grid-column:2">
+  <div class="slot top"><figure class="shot wide"><img src="b1-new.jpg" alt=""></figure><div class="cap"><h3>새 계약서 작성</h3><p>「+ 새 계약서」에서 캠페인, 핸들, 제품별 영상 수, 게시 월, 금액을 입력하고 저장합니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">1</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col brand" style="grid-column:3">
+  <div class="slot top"><figure class="shot wide"><img src="b2-link.jpg" alt=""></figure><div class="cap"><h3>홈 링크 전달</h3><p>계약 화면의 「크리에이터 홈 링크」를 복사해 크리에이터에게 보냅니다. 크리에이터당 링크는 하나입니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">2</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col creator" style="grid-column:4">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">3</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>홈 링크 열기</h3><p>진행 중인 캠페인과 할 일이 한 화면에 보입니다. 해당 건을 눌러 들어갑니다.</p></div><figure class="shot phone"><img src="c3-home.jpg" alt=""></figure></div>
+</div><div class="col creator" style="grid-column:5">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">4</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>조건·계약서 확인</h3><p>핵심 조건을 먼저 보고 계약서 전문을 확인합니다. 다르면 「Request changes」를 누릅니다.</p></div><figure class="shot phone"><img src="c4-terms.jpg" alt=""></figure></div>
+</div><div class="col creator" style="grid-column:6">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">5</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>은행 정보 입력</h3><p>송금받을 계좌 정보를 입력합니다. 미국은 라우팅 넘버와 스위프트 코드가 필수입니다.</p></div><figure class="shot phone"><img src="c5-bank.jpg" alt=""></figure></div>
+</div><div class="col creator" style="grid-column:7">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">6</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>인보이스 확인</h3><p>입력한 정보로 인보이스가 자동으로 만들어집니다. 따로 보낼 필요가 없습니다.</p></div><figure class="shot phone"><img src="c6-invoice.jpg" alt=""></figure></div>
+</div><div class="col creator" style="grid-column:8">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">7</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>서명</h3><p>이름과 이메일을 넣고 이름을 입력해 서명합니다. 매니저에게 알림 메일이 갑니다.</p></div><figure class="shot phone"><img src="c7-sign.jpg" alt=""></figure></div>
+</div><div class="col brand" style="grid-column:9">
+  <div class="slot top"><figure class="shot wide"><img src="b8-list.jpg" alt=""></figure><div class="cap"><h3>서명 확인</h3><p>목록의 2단계 「결재 및 날인」으로 넘어옵니다. 「내 할 일」로 표시됩니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">8</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col brand" style="grid-column:10">
+  <div class="slot top"><figure class="shot wide"><img src="b9-stamp.jpg" alt=""></figure><div class="cap"><h3>날인 요청 · 날인 받음</h3><p>「드라이브에 저장」 → 「날인 요청」. 시트에 한 줄이 올라갑니다. 날인본이 오면 「회사 날인 받음」을 누릅니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">9</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col creator" style="grid-column:11">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">10</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>드래프트 업로드</h3><p>영상마다 카드가 있습니다. 휴대폰 앨범에서 영상을 골라 올립니다. 승인 전에는 게시하지 않습니다.</p></div><figure class="shot phone"><img src="c11-upload.jpg" alt=""></figure></div>
+</div><div class="col brand" style="grid-column:12">
+  <div class="slot top"><figure class="shot wide"><img src="b12-review.jpg" alt=""></figure><div class="cap"><h3>드래프트 검토 · 피드백</h3><p>영상을 멈추고 네모를 그려 코멘트를 남깁니다. 「수정 요청」 또는 「드래프트 승인」을 누릅니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">11</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col creator" style="grid-column:13">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">12</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>피드백 확인 · 수정본 업로드</h3><p>피드백을 누르면 그 지점에서 멈추고 네모가 보입니다. 같은 카드에서 버전 2를 올립니다.</p></div><figure class="shot phone"><img src="c13-feedback.jpg" alt=""></figure></div>
+</div><div class="col brand" style="grid-column:14">
+  <div class="slot top"><figure class="shot wide"><img src="b14-approve.jpg" alt=""></figure><div class="cap"><h3>수정본 확인 · 승인</h3><p>이전 피드백이 옆에 나옵니다. 반영 여부를 체크하고 「드래프트 승인」을 누릅니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">13</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col creator" style="grid-column:15">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">14</span><span class="arrow"></span></div>
+  <div class="slot bottom"><div class="cap"><h3>게시 · 링크와 스파크 코드 제출</h3><p>승인되면 영상을 게시하고, 영상 링크와 스파크 코드를 입력합니다.</p></div><figure class="shot phone"><img src="c15-publish.jpg" alt=""></figure></div>
+</div><div class="col brand" style="grid-column:16">
+  <div class="slot top"><figure class="shot wide"><img src="b16-transfer.jpg" alt=""></figure><div class="cap"><h3>콘텐츠 완료 · 송금 요청</h3><p>「콘텐츠 수급 완료」 → 요청일·예정일·추진 목적 입력 → 「송금 요청 기록」. 송금되면 「송금 완료」를 누릅니다.</p></div></div>
+  <div class="rail"><span class="stem up"></span><span class="num">15</span><span class="arrow"></span></div>
+  <div class="slot bottom"></div>
+</div><div class="col creator" style="grid-column:17">
+  <div class="slot top"></div>
+  <div class="rail"><span class="stem down"></span><span class="num">16</span></div>
+  <div class="slot bottom"><div class="cap"><h3>완료</h3><p>홈의 「Finished」로 이동하고 송금 안내 메일을 받습니다.</p></div><figure class="shot phone"><img src="c17-done.jpg" alt=""></figure></div>
+</div>
+</div>
+<footer>빨간 테두리는 그 단계에서 누르거나 확인할 곳입니다 · 화면은 테스트 데이터입니다 · dalba-creator-contracts.vercel.app</footer>
+</div></body></html>
