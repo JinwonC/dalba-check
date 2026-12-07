@@ -513,6 +513,7 @@ const KO: Record<string, string> = {
   "Delete selected": "선택한 계약 삭제",
 
   // guide
+  "Uploads": "업로드·마케팅비",
   "How it works": "진행 방법",
   "How a creator contract works": "크리에이터 계약, 이렇게 진행합니다",
   "From signing the agreement and invoice to the transfer, in five steps. No files back and forth: one link does it.": "계약서·인보이스 서명부터 송금까지 5단계. 파일을 주고받지 않고 링크 하나로 끝냅니다.",

@@ -23,6 +23,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span>{t("Creator Contracts")}</span>
         </Link>
         <div className="topbar-right">
+          <Link href="/uploads" className="small muted hide-sm">
+            {t("Uploads")}
+          </Link>
           <Link href="/guide" className="nav-guide">
             {t("How it works")}
           </Link>
