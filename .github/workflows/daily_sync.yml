@@ -143,6 +143,19 @@ jobs:
           echo "::error::paid_to_d1.py 3회 모두 실패"
           exit 1
 
+      # TikTok Shop·Ads API 원본 → D1 api_rows (주문·반품·정산·제휴·성과·광고·재고 등, 최근 7일 + 데이터셋별 재조회 기간)
+      #  실패해도 다음 실행에서 upsert로 이어서 채워지므로 재시도는 1회만
+      - name: Run api_to_d1.py (API 데이터 → D1, 최근 7일)
+        if: ${{ !cancelled() }}
+        run: |
+          for i in 1 2; do
+            python api_to_d1.py 7 && exit 0
+            echo "::warning::api_to_d1.py 실패 (${i}/2회차), 60초 후 재시도..."
+            sleep 60
+          done
+          echo "::error::api_to_d1.py 2회 모두 실패"
+          exit 1
+
       # PAID 성과 트래킹 (GMV) 탭 M~T 채움 — 광고소재성과(위 tiktok_ads가 갱신)를 영상ID로 집계
       - name: Run paid_tracking.py (PAID 트래킹 M~T)
         if: ${{ !cancelled() }}
