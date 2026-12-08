@@ -23,6 +23,9 @@
   // DATA: TikTok 영상 성과 저장소 (영상×일자) → Vercel 대시보드가 /data/query 로 조회
   "d1_databases": [
     { "binding": "DB", "database_name": "dalba-cs-log" },
-    { "binding": "DATA", "database_name": "dalba-tiktok-data" }
+    { "binding": "DATA", "database_name": "dalba-tiktok-data" },
+    // 마켓별 영상 DB (구조는 DATA와 같다). 새 국가는 여기에 DATA_<국가코드> 를 추가하고 data_api.js MARKETS 에 등록.
+    // UK: dalba-uk 저장소의 수집기가 채우는 DB
+    { "binding": "DATA_UK", "database_name": "tiktok-shop-uk" }
   ]
 }
