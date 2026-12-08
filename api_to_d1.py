@@ -381,7 +381,7 @@ def ds_fbt_inventory_records(sink, t0, t1, ctx, **_):
             key = f"{r.get('create_time')}|{r.get('fbt_warehouse_id')}|{(r.get('goods') or {}).get('id')}|{o.get('id')}|{r.get('changed_quantity')}"
             sink.add(key, la_date(r.get("create_time")), r)
             if o.get("type") == "INBOUND_ORDER" and o.get("id"):
-                inbound.add(str(o["id"]))
+                inbound.add(str(o["id"]).upper().removeprefix("IBR"))   # 상세 API는 숫자만 받는다
     ctx["inbound_ids"] = inbound
 
 
