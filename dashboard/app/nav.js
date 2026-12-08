@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/review", label: "일일 검수", en: "Daily review" },
   { href: "/retainers", label: "리테이너", en: "Retainers" },
+  { href: "/reshoot", label: "재촬영·BAD", en: "Reshoot / BAD" },
   { href: "/", label: "성과", en: "Performance" },
 ];
 

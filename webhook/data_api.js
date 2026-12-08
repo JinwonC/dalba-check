@@ -58,10 +58,22 @@ const SCHEMA = [
 const STAGES = ["candidate", "contact", "contract", "in_progress", "done", "hold", "drop"];
 const CLOSED = ["done", "drop"];
 
+const MIGRATIONS = [
+  "ALTER TABLE reviews ADD COLUMN bad INTEGER DEFAULT 0",
+  // 재촬영 진행: todo(요청 전) → requested(요청함) → done(재촬영 완료) / skip(안 함)
+  "ALTER TABLE reviews ADD COLUMN reshoot_status TEXT",
+  "ALTER TABLE reviews ADD COLUMN reshoot_on TEXT",
+  "ALTER TABLE reviews ADD COLUMN product_id TEXT",
+];
+
 let ready = false;
 async function ensureSchema(env) {
   if (ready) return;
   await env.DATA.batch(SCHEMA.map((s) => env.DATA.prepare(s)));
+  // 나중에 추가한 열 (이미 있으면 오류 → 무시)
+  for (const a of MIGRATIONS) {
+    try { await env.DATA.prepare(a).run(); } catch (e) { /* duplicate column */ }
+  }
   ready = true;
 }
 
@@ -87,13 +99,18 @@ async function ingest(env, body) {
   const vj = JSON.stringify(videos);
   const now = Math.floor(Date.now() / 1000);
   const st = [];
-  if (body.reset) st.push(env.DATA.prepare("DELETE FROM video_daily WHERE date = ?").bind(date));
+  // 무료 플랜 쓰기 한도(하루 10만 행) 때문에 값이 바뀐 행만 쓴다 (지우고 다시 넣지 않음)
   if (videos.length) {
-    st.push(env.DATA.prepare(`INSERT OR REPLACE INTO video_daily
+    st.push(env.DATA.prepare(`INSERT INTO video_daily
         (date, video_id, gmv, views, sku_orders, units_sold, ctr)
       SELECT ?1, json_extract(value,'$.id'), json_extract(value,'$.gmv'), json_extract(value,'$.views'),
              json_extract(value,'$.sku_orders'), json_extract(value,'$.units_sold'), json_extract(value,'$.ctr')
-      FROM json_each(?2)`).bind(date, vj));
+      FROM json_each(?2) WHERE true
+      ON CONFLICT(date, video_id) DO UPDATE SET gmv = excluded.gmv, views = excluded.views,
+        sku_orders = excluded.sku_orders, units_sold = excluded.units_sold, ctr = excluded.ctr
+      WHERE video_daily.gmv IS NOT excluded.gmv OR video_daily.views IS NOT excluded.views
+        OR video_daily.sku_orders IS NOT excluded.sku_orders OR video_daily.units_sold IS NOT excluded.units_sold
+        OR video_daily.ctr IS NOT excluded.ctr`).bind(date, vj));
     st.push(env.DATA.prepare(`INSERT INTO videos (video_id, title, username, post_time, updated_at)
       SELECT json_extract(value,'$.id'), json_extract(value,'$.title'), json_extract(value,'$.username'),
              json_extract(value,'$.post_time'), ?2
@@ -102,7 +119,10 @@ async function ingest(env, body) {
         title = COALESCE(NULLIF(excluded.title,''), videos.title),
         username = COALESCE(NULLIF(excluded.username,''), videos.username),
         post_time = COALESCE(NULLIF(excluded.post_time,''), videos.post_time),
-        updated_at = excluded.updated_at`).bind(vj, now));
+        updated_at = excluded.updated_at
+      WHERE (excluded.title <> '' AND excluded.title IS NOT videos.title)
+        OR (excluded.username <> '' AND excluded.username IS NOT videos.username)
+        OR (excluded.post_time <> '' AND excluded.post_time IS NOT videos.post_time)`).bind(vj, now));
   }
   if (vp.length) {
     st.push(env.DATA.prepare(`INSERT OR IGNORE INTO video_products (video_id, product_id)
@@ -112,7 +132,7 @@ async function ingest(env, body) {
   if (prods.size) {
     st.push(env.DATA.prepare(`INSERT INTO products (product_id, name)
       SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(?1) WHERE true
-      ON CONFLICT(product_id) DO UPDATE SET name = excluded.name`)
+      ON CONFLICT(product_id) DO UPDATE SET name = excluded.name WHERE products.name IS NOT excluded.name`)
       .bind(JSON.stringify([...prods.entries()])));
   }
   if (body.final) {
@@ -157,11 +177,12 @@ async function reviewSet(db, body) {
   const vid = String(body.video_id || "");
   if (!vid) return json({ error: "no_video" }, 400);
   const now = Math.floor(Date.now() / 1000);
-  const retainer = body.retainer ? 1 : 0, reshoot = body.reshoot ? 1 : 0;
-  await db.prepare(`INSERT INTO reviews (video_id, retainer, reshoot, note, reviewer, updated_at)
-      VALUES (?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET retainer=excluded.retainer,
-      reshoot=excluded.reshoot, note=excluded.note, reviewer=excluded.reviewer, updated_at=excluded.updated_at`)
-    .bind(vid, retainer, reshoot, clip(body.note), clip(body.reviewer, 60), now).run();
+  const retainer = body.retainer ? 1 : 0, reshoot = body.reshoot ? 1 : 0, bad = body.bad ? 1 : 0;
+  await db.prepare(`INSERT INTO reviews (video_id, retainer, reshoot, bad, note, reviewer, product_id, updated_at)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET retainer=excluded.retainer,
+      reshoot=excluded.reshoot, bad=excluded.bad, note=excluded.note, reviewer=excluded.reviewer,
+      product_id=COALESCE(excluded.product_id, reviews.product_id), updated_at=excluded.updated_at`)
+    .bind(vid, retainer, reshoot, bad, clip(body.note), clip(body.reviewer, 60), clip(body.product_id, 40), now).run();
   let created = null;
   if (retainer) {
     const v = await db.prepare("SELECT username FROM videos WHERE video_id = ?").bind(vid).first();
@@ -224,6 +245,25 @@ async function query(env, body) {
     return json({ rows: r.results || [], stages: STAGES });
   }
   if (op === "retainer_save") return retainerSave(db, body);
+  if (op === "flagged") {
+    // 재촬영 유도(kind=reshoot) 또는 BAD(kind=bad)로 체크된 영상
+    const col = body.kind === "bad" ? "bad" : "reshoot";
+    const r = await db.prepare(`SELECT rv.*, v.title, v.username, v.post_time,
+        COALESCE(rv.product_id, (SELECT product_id FROM video_products vp WHERE vp.video_id = rv.video_id LIMIT 1)) AS pid,
+        (SELECT name FROM products p WHERE p.product_id = COALESCE(rv.product_id,
+           (SELECT product_id FROM video_products vp WHERE vp.video_id = rv.video_id LIMIT 1))) AS product_name,
+        (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = rv.video_id) AS gmv,
+        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = rv.video_id) AS views
+      FROM reviews rv LEFT JOIN videos v ON v.video_id = rv.video_id
+      WHERE rv.${col} = 1 ORDER BY rv.updated_at DESC LIMIT 2000`).all();
+    return json({ rows: r.results || [] });
+  }
+  if (op === "reshoot_save") {
+    const st = ["todo", "requested", "done", "skip"].includes(body.reshoot_status) ? body.reshoot_status : "todo";
+    await db.prepare("UPDATE reviews SET reshoot_status = ?, reshoot_on = ?, note = COALESCE(?, note) WHERE video_id = ?")
+      .bind(st, clip(body.reshoot_on, 10), body.note == null ? null : clip(body.note), String(body.video_id || "")).run();
+    return json({ ok: true });
+  }
   const rg = range(body);
   if (!rg) return json({ error: "bad_range" }, 400);
   const pc = productClause(body);
@@ -302,7 +342,7 @@ async function query(env, body) {
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = v.video_id) AS gmv,
         (SELECT SUM(views) FROM video_daily d WHERE d.video_id = v.video_id) AS views,
         (SELECT SUM(sku_orders) FROM video_daily d WHERE d.video_id = v.video_id) AS sku_orders,
-        rv.retainer, rv.reshoot, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
+        rv.retainer, rv.reshoot, rv.bad, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
         (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
            ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
         (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing
@@ -323,8 +363,10 @@ export async function handleData(request, env, path) {
     return await handleDataInner(request, env, path);
   } catch (e) {
     // D1 오류(한도 초과 등)를 HTML 오류 페이지 대신 원인과 함께 돌려준다
-    console.log("data err", path, e && e.message);
-    return json({ error: "server_error", detail: String((e && e.message) || e).slice(0, 300) }, 500);
+    const msg = String((e && e.message) || e);
+    console.log("data err", path, msg);
+    if (/row write limit|row read limit/i.test(msg)) return json({ error: "d1_limit", detail: msg.slice(0, 300) }, 503);
+    return json({ error: "server_error", detail: msg.slice(0, 300) }, 500);
   }
 }
 

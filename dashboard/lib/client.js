@@ -5,7 +5,8 @@ export async function api(body) {
     body: JSON.stringify(body) });
   if (r.status === 401) { window.location.href = "/login"; throw new Error("unauthorized"); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  if (d.error === "d1_limit") throw new Error("오늘 Cloudflare 무료 쓰기 한도를 다 써서 저장할 수 없습니다 (한국시간 오전 9시에 초기화)");
+  if (!r.ok) throw new Error(d.detail ? `${d.error}: ${d.detail}` : (d.error || `HTTP ${r.status}`));
   return d;
 }
 export const usd = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

@@ -11,6 +11,7 @@ const STAGE_LABEL = {
 function Row({ r, reviewer, onSaved }) {
   const [retainer, setRetainer] = useState(!!r.retainer);
   const [reshoot, setReshoot] = useState(!!r.reshoot);
+  const [bad, setBad] = useState(!!r.bad);
   const [note, setNote] = useState(r.note || "");
   const [state, setState] = useState("");
 
@@ -19,7 +20,7 @@ function Row({ r, reviewer, onSaved }) {
     setState("저장 중…");
     try {
       const res = await api({ op: "review_set", video_id: r.video_id, product_id: r.product_id,
-        retainer: next.retainer, reshoot: next.reshoot, note: next.note, reviewer });
+        retainer: next.retainer, reshoot: next.reshoot, bad: next.bad, note: next.note, reviewer });
       setState(res.created ? "저장 · 리테이너 후보 등록" : "저장됨");
       onSaved && onSaved(r.video_id, { ...next, reviewer, created: res.created });
       return true;
@@ -49,7 +50,7 @@ function Row({ r, reviewer, onSaved }) {
         <label className="chk">
           <input type="checkbox" checked={retainer} onChange={async (e) => {
             const v = e.target.checked; setRetainer(v);
-            if (!(await save({ retainer: v, reshoot, note }))) setRetainer(!v);
+            if (!(await save({ retainer: v, reshoot, bad, note }))) setRetainer(!v);
           }} /> 리테이너 후보
         </label>
       </td>
@@ -57,13 +58,21 @@ function Row({ r, reviewer, onSaved }) {
         <label className="chk">
           <input type="checkbox" checked={reshoot} onChange={async (e) => {
             const v = e.target.checked; setReshoot(v);
-            if (!(await save({ retainer, reshoot: v, note }))) setReshoot(!v);
+            if (!(await save({ retainer, reshoot: v, bad, note }))) setReshoot(!v);
           }} /> 재촬영 유도
         </label>
       </td>
       <td>
+        <label className="chk bad">
+          <input type="checkbox" checked={bad} onChange={async (e) => {
+            const v = e.target.checked; setBad(v);
+            if (!(await save({ retainer, reshoot, bad: v, note }))) setBad(!v);
+          }} /> BAD
+        </label>
+      </td>
+      <td>
         <input className="note-input" value={note} placeholder="메모 / note" onChange={(e) => setNote(e.target.value)}
-          onBlur={() => note !== (r.note || "") && save({ retainer, reshoot, note })} />
+          onBlur={() => note !== (r.note || "") && save({ retainer, reshoot, bad, note })} />
       </td>
       <td className="muted small status">{state || (r.reviewer ? `✓ ${r.reviewer}` : "")}</td>
     </tr>
@@ -118,7 +127,7 @@ export default function Review() {
 
   function markSaved(vid, v) {
     setRows((rs) => rs.map((r) => r.video_id === vid
-      ? { ...r, retainer: v.retainer ? 1 : 0, reshoot: v.reshoot ? 1 : 0, note: v.note, reviewer: v.reviewer,
+      ? { ...r, retainer: v.retainer ? 1 : 0, reshoot: v.reshoot ? 1 : 0, bad: v.bad ? 1 : 0, note: v.note, reviewer: v.reviewer,
           retainer_stage: r.retainer_stage || (v.created ? "candidate" : null) }
       : r));
   }
@@ -174,7 +183,7 @@ export default function Review() {
                 <thead>
                   <tr>
                     <th>영상</th><th>크리에이터</th><th className="num">게시</th><th className="num">조회수</th>
-                    <th className="num">GMV</th><th>리테이너 후보</th><th>재촬영 유도</th><th>메모</th><th></th>
+                    <th className="num">GMV</th><th>리테이너 후보</th><th>재촬영 유도</th><th>BAD</th><th>메모</th><th></th>
                   </tr>
                 </thead>
                 <tbody>
