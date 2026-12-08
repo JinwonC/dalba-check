@@ -64,5 +64,5 @@ export async function unmarkRequested(keys: string[]): Promise<void> {
     keys.forEach((k) => delete next[k]);
     return next;
   });
-  revalidatePath("/uploads");
+  // No revalidatePath here: the page hides the marks itself, and re-reading the sheet takes seconds.
 }

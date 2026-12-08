@@ -21,8 +21,15 @@ const itemLabel = (name: string) => {
   return it ? `${it.code} · ${it.kind}` : "";
 };
 
-export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads: Upload[]; requested: Requested; loadedAt: string }) {
+export default function UploadsBoard({ uploads, requested: saved, loadedAt }: { uploads: Upload[]; requested: Requested; loadedAt: string }) {
   const router = useRouter();
+  // Marks cancelled in this browser disappear at once; the save runs in the background.
+  const [gone, setGone] = useState<Record<string, string>>({});
+  const requested = useMemo(() => {
+    const out: Requested = {};
+    for (const k in saved) if (gone[k] !== saved[k].at) out[k] = saved[k];
+    return out;
+  }, [saved, gone]);
   const months = useMemo(() => [...new Set(uploads.map((u) => u.d.slice(0, 7)))].sort().reverse(), [uploads]);
   const [mon, setMon] = useState(months.includes("2026-11") ? "2026-11" : months[0] || "");
   const [from, setFrom] = useState("");
@@ -90,15 +97,18 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
     if (!f.length) return "none";
     return f.some((x) => x.row === requested[u.k].row) ? "ok" : "moved";
   };
-  /** Clears the mark for every upload that went into the same board row. */
-  const cancel = (u: Upload) => {
-    const r = requested[u.k];
-    const keys = Object.keys(requested).filter((k) => requested[k].row === r.row && requested[k].at === r.at);
-    const st = boardState(u);
-    start(async () => {
-      await unmarkRequested(keys);
-      setNotice(st === "none" ? `@${u.h} 신청 표시를 지웠습니다. 관리보드에는 이 건이 없어 더 할 일이 없습니다.` : `@${u.h} 신청 표시를 지웠습니다. 관리보드 「북미유럽」 탭 ${r.row}행 근처의 해당 줄은 그대로 남아 있으니, 시트에서 직접 지워 주세요.`);
-      router.refresh();
+  /** Clears the marks of the checked requests, and of the other uploads summed into the same board rows. */
+  const cancelPicked = () => {
+    const hit = new Set(pickedDone.map((u) => `${requested[u.k].row}|${requested[u.k].at}`));
+    const keys = Object.keys(requested).filter((k) => hit.has(`${requested[k].row}|${requested[k].at}`));
+    const left = [...new Set(pickedDone.filter((u) => boardState(u) !== "none").map((u) => requested[u.k].row))].sort((x, y) => x - y);
+    const before = gone;
+    setGone((g) => ({ ...g, ...Object.fromEntries(keys.map((k) => [k, requested[k].at])) }));
+    setSel(new Set());
+    setNotice(`신청 ${pickedDone.length}건을 취소했습니다. ` + (left.length ? `관리보드 「북미유럽」 탭의 줄은 그대로 남아 있으니 시트에서 직접 지워 주세요: ${left.join(", ")}행` : "관리보드에는 해당 줄이 없어 더 할 일이 없습니다."));
+    unmarkRequested(keys).catch(() => {
+      setGone(before);
+      setNotice("취소를 저장하지 못했습니다. 잠시 뒤 다시 해 주세요.");
     });
   };
   const groupOf = (p: string) => (GROUPS.includes(groupMap[p]) ? groupMap[p] : productGroup(p));
@@ -127,7 +137,9 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
   }, [inMonth, from, to, paid, mgr, prods, q, state, sort, requested, onBoard]);
 
   const picked = uploads.filter((u) => sel.has(u.k) && can(u));
-  const selectable = rows.filter(can);
+  const pickedDone = uploads.filter((u) => sel.has(u.k) && requested[u.k]);
+  // The header box picks requests when the list is filtered to them, otherwise uploads still to request.
+  const selectable = rows.filter(state === "done" || state === "missing" ? (u) => !!requested[u.k] : can);
   const allOn = selectable.length > 0 && selectable.every((u) => sel.has(u.k));
   const toggle = (k: string, on: boolean) => setSel((s) => { const n = new Set(s); on ? n.add(k) : n.delete(k); return n; });
   const reset = () => { setFrom(""); setTo(""); setPaid(""); setMgr(""); setProds(new Set()); setQ(""); setState(""); };
@@ -268,7 +280,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
           <span>{loadedAt} 시트 기준</span>
           <button type="button" className="btn btn-sm" onClick={() => router.refresh()}>시트 새로 불러오기</button>
           {filtered && <button type="button" className="btn btn-sm btn-ghost" onClick={reset}>필터 지우기</button>}
-          <span>체크 칸을 누른 채 아래로 끌면 여러 줄이 한 번에 선택됩니다.</span>
+          <span>체크 칸을 누른 채 아래로 끌면 여러 줄이 한 번에 선택됩니다. 신청됨 건도 체크해서 한 번에 취소할 수 있습니다.</span>
         </div>
       </div>
 
@@ -299,7 +311,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
           </thead>
           <tbody>
             {rows.slice(0, 1500).map((u) => {
-              const ok = can(u);
+              const ok = can(u) || !!requested[u.k];
               const on = sel.has(u.k);
               return (
                 <tr key={u.k} className={on ? "af-on" : undefined} onMouseEnter={() => { if (drag.current !== null && ok) toggle(u.k, drag.current); }}>
@@ -307,14 +319,12 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
                     className={ok ? "af-pick" : undefined}
                     onMouseDown={(e) => { if (!ok || e.button !== 0) return; e.preventDefault(); skip.current = true; drag.current = !on; toggle(u.k, !on); }}
                   >
-                    {requested[u.k] ? (
+                    {ok && (
                       <span className="nowrap">
-                        <span className="pill pill-ok" title={`${requested[u.k].by} · 관리보드 ${requested[u.k].row}행`}>신청됨</span>{" "}
-                        <button type="button" className="af-link small" disabled={busy} onMouseDown={(e) => e.stopPropagation()} onClick={() => cancel(u)} title="신청됨 표시를 지웁니다. 관리보드 줄은 지워지지 않습니다.">취소</button>
+                        <input type="checkbox" className="af-chk" aria-label={`${u.h} 선택`} checked={on} onChange={(e) => { if (skip.current) return; toggle(u.k, e.target.checked); }} />
+                        {requested[u.k] && <>{" "}<span className="pill pill-ok" title={`${requested[u.k].by} · 관리보드 ${requested[u.k].row}행`}>신청됨</span></>}
                       </span>
-                    ) : ok ? (
-                      <input type="checkbox" className="af-chk" aria-label={`${u.h} 선택`} checked={on} onChange={(e) => { if (skip.current) return; toggle(u.k, e.target.checked); }} />
-                    ) : null}
+                    )}
                   </td>
                   <td className="nowrap">{`${Number(u.d.slice(5, 7))}/${Number(u.d.slice(8))}`}</td>
                   <td>{u.l ? <a className="strong" href={u.l} target="_blank" rel="noopener noreferrer">@{u.h}</a> : <span className="strong">@{u.h} <span className="muted small">링크 없음</span></span>}</td>
@@ -439,24 +449,19 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
         </div>
       )}
 
-      {picked.length > 0 && !pv && (
+      {(picked.length > 0 || pickedDone.length > 0) && !pv && (
         <div className="af-bar">
-          <span>{picked.length}건 선택 · {usd(picked.reduce((a, u) => a + (u.c || 0), 0))}</span>
+          <span>
+            {[picked.length > 0 && `신청 전 ${picked.length}건 · ${usd(picked.reduce((a, u) => a + (u.c || 0), 0))}`, pickedDone.length > 0 && `신청됨 ${pickedDone.length}건`].filter(Boolean).join(" / ")} 선택
+          </span>
           <span className="row">
             <button type="button" className="af-clear" onClick={() => setSel(new Set())}>선택 해제</button>
-            <button type="button" className="btn af-go" onClick={openPreview}>마케팅비 신청</button>
+            {pickedDone.length > 0 && <button type="button" className="btn" onClick={cancelPicked}>신청 취소 ({pickedDone.length}건)</button>}
+            {picked.length > 0 && <button type="button" className="btn af-go" onClick={openPreview}>마케팅비 신청 ({picked.length}건)</button>}
           </span>
         </div>
       )}
-      {state === "done" && rows.some((u) => requested[u.k]) && (
-        <p className="hint">
-          잘못 표시된 건이 있으면{" "}
-          <button type="button" className="af-link" disabled={busy} onClick={() => start(async () => { await unmarkRequested(rows.filter((u) => requested[u.k]).map((u) => u.k)); router.refresh(); })}>
-            이 화면의 신청됨 표시 지우기
-          </button>
-          를 누르세요. 관리보드에 입력된 줄은 지워지지 않습니다.
-        </p>
-      )}
+
     </div>
   );
 }
