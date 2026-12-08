@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl, addDays, getReviewer, setReviewerName } from "../../lib/client";
 import { usePick, PickBox, PickBar } from "../multiopen";
 import { TikTokPlayer } from "../player";
+import { ProductPicker } from "../productpicker";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -234,12 +235,8 @@ export default function Review() {
           setFrom(v);
         }} /></label>
         <label>~ <input type="date" value={to} min={from} max={meta?.last} onChange={(e) => setTo(e.target.value)} /></label>
-        <label>제품(PID)
-          <select value={product} onChange={(e) => setProduct(e.target.value)}>
-            <option value="">전체 ({groups.length}개 제품)</option>
-            {groups.map((g) => <option key={g.id || "_none"} value={g.id || "_none"}>{g.name} ({g.rows.length})</option>)}
-          </select>
-        </label>
+        <ProductPicker value={product} onChange={setProduct}
+          items={groups.map((g) => ({ value: g.id || "_none", name: g.name, id: g.id || "", count: g.rows.length }))} />
         <label className="chk"><input type="checkbox" checked={onlyTodo} onChange={(e) => setOnlyTodo(e.target.checked)} /> 미검수만</label>
         <span className="muted count">영상 {int(videoCount)}개 · 검수 {int(doneCount)}개</span>
       </section>

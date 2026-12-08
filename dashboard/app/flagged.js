@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl } from "../lib/client";
 import { usePick, PickBox, PickBar } from "./multiopen";
 import { useOwnerFilter, OwnerSelect } from "./ownerfilter";
+import { ProductPicker } from "./productpicker";
 const ownerOf = (r) => r.reviewer || "";
 
 // 재촬영 진행: 요청 전 → 요청함 → 재촬영 완료 (+ 안 함)
@@ -118,12 +119,8 @@ export default function Flagged({ kind }) {
             <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>전체</button>
           </div>
         )}
-        <label>제품
-          <select value={product} onChange={(e) => setProduct(e.target.value)}>
-            <option value="">전체</option>
-            {products.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>
+        <ProductPicker label="제품" value={product} onChange={setProduct}
+          items={products.map(([id, name]) => ({ value: id, name, id, count: rows.filter((r) => r.pid === id).length }))} />
         <OwnerSelect f={of} label="담당자(검수자)" />
         <span className="muted">{int(shown.length)}개</span>
       </section>

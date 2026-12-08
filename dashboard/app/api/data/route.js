@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 
 const OPS = new Set(["meta", "products", "daily", "videos", "creators", "product_perf", "video_daily",
-  "posted", "review_set", "retainers", "retainer_save", "flagged", "reshoot_save"]);
+  "posted", "review_set", "retainers", "retainer_save", "flagged", "reshoot_save", "creator_eval"]);
 
 export async function POST(req) {
   const body = await req.json().catch(() => ({}));

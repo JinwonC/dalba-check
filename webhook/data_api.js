@@ -289,6 +289,20 @@ async function query(env, body) {
       .bind(st, clip(body.reshoot_on, 10), body.note == null ? null : clip(body.note), String(body.video_id || "")).run();
     return json({ ok: true });
   }
+  // 크리에이터 평가: 체크(리테이너/재촬영/BAD)나 메모가 있는 검수 기록 전부. 화면에서 크리에이터별로 합산
+  if (op === "creator_eval") {
+    if (!hasAll()) return json({ rows: [], retainers: [] });
+    const r = await db.prepare(`SELECT rv.video_id, v.username, v.title, v.post_time, rv.product_id, p.name AS product_name,
+        rv.retainer, rv.reshoot, rv.bad, rv.note, rv.reviewer, rv.updated_at, rv.retainer_at, rv.reshoot_at, rv.bad_at,
+        (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = rv.video_id) AS gmv,
+        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = rv.video_id) AS views
+      FROM reviews rv JOIN videos v ON v.video_id = rv.video_id
+      LEFT JOIN products p ON p.product_id = rv.product_id
+      WHERE (rv.retainer = 1 OR rv.reshoot = 1 OR rv.bad = 1 OR COALESCE(rv.note, '') <> '')
+      ORDER BY rv.updated_at DESC LIMIT 20000`).all();
+    const t = await db.prepare(`SELECT username, stage, existing, updated_at FROM retainers ORDER BY updated_at DESC`).all();
+    return json({ rows: r.results || [], retainers: t.results || [] });
+  }
   const rg = range(body);
   if (!rg) return json({ error: "bad_range" }, 400);
   const pc = productClause(body);
