@@ -85,6 +85,20 @@ function doPost(e) {
           const d = String(r.date).split('-');
           return [r.name, new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2])), r.item || 'PPL 컨텐츠 등', r.channel, r.payee, r.currency || 'USD', Number(r.amount), r.note];
         });
+        // The board only has spare rows and I–N formulas a little way past its last entry; add what is missing.
+        const short = first + values.length - 1 - sheet.getMaxRows();
+        if (short > 0) sheet.insertRowsAfter(sheet.getMaxRows(), short);
+        const has = sheet.getRange(first, 9, values.length, 1).getFormulas();
+        for (let i = 0; i < has.length; i++) {
+          if (has[i][0]) continue;
+          let src = first + i - 1;
+          while (src > 2 && !sheet.getRange(src, 9).getFormula()) src--;
+          const n = values.length - i;
+          sheet.getRange(src, 1, 1, 15).copyTo(sheet.getRange(first + i, 1, n, 15), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+          sheet.getRange(src, 1, 1, 15).copyTo(sheet.getRange(first + i, 1, n, 15), SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+          sheet.getRange(src, 9, 1, 6).copyTo(sheet.getRange(first + i, 9, n, 6), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+          break;
+        }
         sheet.getRange(first, 1, values.length, 8).setValues(values);
         sheet.getRange(first, 15, values.length, 1).setValues(items.map(function (r) { return [r.group || '']; }));
         SpreadsheetApp.flush();

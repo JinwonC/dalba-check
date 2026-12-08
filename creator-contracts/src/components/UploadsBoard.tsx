@@ -17,6 +17,7 @@ const count = (list: Upload[], f: (u: Upload) => string) => {
   list.forEach((u) => m.set(f(u), (m.get(f(u)) || 0) + 1));
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 };
+const filled = (w?: string[]) => !!w && /^[A-Z]\d+$/.test(String(w[8] || "").trim()) && !!String(w[11] || "").trim() && !!String(w[14] || "").trim();
 const itemLabel = (name: string) => {
   const it = ITEMS.find((x) => x.name === name);
   return it ? `${it.code} · ${it.kind}` : "";
@@ -339,7 +340,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
                         <td><select aria-label="제품군" disabled={off} value={r.group} onChange={(e) => edit(i, "group", e.target.value)} className="w-m">{GROUPS.map((c) => <option key={c}>{c}</option>)}</select></td>
                         <td className="small nowrap">
                           {pv.done ? (
-                            <span className="pill pill-ok">{pv.done + i}행{w && w[12] ? ` · ₩${String(w[12]).trim()}` : ""}</span>
+                            <span className={`pill ${filled(w) ? "pill-ok" : "pill-warn"}`}>{pv.done + i}행{w ? ` · ${w[8]} · ${w[9]} · ${w[10]} · 환율 ${w[11] || "없음"} · ₩${String(w[12]).trim()} · ${w[13]} · ${w[14] || "제품군 없음"}` : ""}</span>
                           ) : (
                             <>
                               {sim.length > 0 && <span className="pill pill-warn" title={sim.map((s) => `${s.row}행 ${s.date} ${s.name} ${s.amount} ${s.note}`).join("\n")}>이미 {sim.length}줄 있음 · {sim[0].row}행</span>}{" "}
@@ -356,6 +357,9 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
           )}
           {!pv.done && pv.similar.some((s) => s && s.length) && (
             <div className="alert alert-warn">노란 표시가 있는 줄은 관리보드에 같은 달, 같은 핸들이 이미 적혀 있습니다. 표시에 마우스를 올리면 그 줄 내용이 보입니다. 중복이면 "빼기"를 눌러 주세요.</div>
+          )}
+          {pv.done && pv.written.some((w) => w && !/^[A-Z]\d+$/.test(String(w[8] || "").trim())) && (
+            <div className="alert alert-warn">분류코드가 채워지지 않은 줄이 있습니다. 관리보드에서 그 행의 I~N열 수식이 있는지 확인해 주세요.</div>
           )}
           {pv.done && pv.written.some((w) => w && !String(w[11] || "").trim()) && (
             <div className="alert alert-warn">환율이 비어 있는 줄이 있습니다. 집행일이 주말이면 관리보드에서 금요일로 바꿔 주세요.</div>
