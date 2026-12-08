@@ -67,6 +67,14 @@ const SCHEMA = [
      stage TEXT NOT NULL DEFAULT 'candidate', contacted_on TEXT, existing INTEGER DEFAULT 0,
      owner TEXT, note TEXT, created_by TEXT, created_at INTEGER, updated_at INTEGER)`,
   "CREATE INDEX IF NOT EXISTS idx_ret_user ON retainers(username)",
+  // TikTok Shop / Ads API 원본 저장소 (api_to_d1.py). 데이터셋별 키 하나에 API 응답(JSON 문자열) 한 건.
+  //  date = 그 행의 기준일(LA, 주문이면 생성일). 스냅샷(재고·캠페인 등)은 date가 비어 있을 수 있음
+  `CREATE TABLE IF NOT EXISTS api_rows (
+     dataset TEXT NOT NULL, key TEXT NOT NULL, date TEXT, data TEXT,
+     first_seen INTEGER, updated_at INTEGER, PRIMARY KEY (dataset, key))`,
+  "CREATE INDEX IF NOT EXISTS idx_api_rows_date ON api_rows(dataset, date)",
+  `CREATE TABLE IF NOT EXISTS api_sync (
+     dataset TEXT PRIMARY KEY, date_from TEXT, date_to TEXT, rows INTEGER, synced_at INTEGER)`,
 ];
 
 const STAGES = ["candidate", "contact", "contract", "in_progress", "done", "hold", "drop"];
@@ -129,8 +137,41 @@ async function ingestPaid(db, body) {
   return json({ ok: true, written: r.meta?.changes ?? 0 });
 }
 
+// body: { kind:"rows", dataset, rows:[{k, d, j}], sync?:{from,to,rows} }
+//  k = 데이터셋 안에서 고유한 키, d = 기준일(YYYY-MM-DD, 없으면 null), j = API 원본 JSON 문자열
+//  값이 바뀐 행만 쓴다. d가 null이면 기존 date를 유지한다.
+const DATASET_RE = /^[a-z0-9_]{1,40}$/;
+async function ingestRows(db, body) {
+  const dataset = String(body.dataset || "");
+  if (!DATASET_RE.test(dataset)) return json({ error: "bad_dataset" }, 400);
+  const rows = (Array.isArray(body.rows) ? body.rows : [])
+    .filter((r) => r && typeof r.k === "string" && r.k && r.k.length <= 300 && typeof r.j === "string")
+    .map((r) => ({ k: r.k, d: DATE_RE.test(String(r.d || "")) ? r.d : null, j: r.j }));
+  const now = Math.floor(Date.now() / 1000);
+  const st = [];
+  if (rows.length) {
+    st.push(db.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+      SELECT ?1, json_extract(value,'$.k'), json_extract(value,'$.d'), json_extract(value,'$.j'), ?3, ?3
+      FROM json_each(?2) WHERE true
+      ON CONFLICT(dataset, key) DO UPDATE SET date = COALESCE(excluded.date, api_rows.date),
+        data = excluded.data, updated_at = excluded.updated_at
+      WHERE api_rows.data IS NOT excluded.data
+        OR (excluded.date IS NOT NULL AND api_rows.date IS NOT excluded.date)`)
+      .bind(dataset, JSON.stringify(rows), now));
+  }
+  const sy = body.sync;
+  if (sy && typeof sy === "object") {
+    st.push(db.prepare(`INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at)
+      VALUES (?,?,?,?,?)`).bind(dataset, clip(sy.from, 10), clip(sy.to, 10), Number(sy.rows || 0), now));
+  }
+  if (!st.length) return json({ ok: true, written: 0 });
+  const res = await db.batch(st);
+  return json({ ok: true, written: res[0]?.meta?.changes ?? 0 });
+}
+
 async function ingest(db, body) {
   if (body.kind === "paid") return ingestPaid(db, body);
+  if (body.kind === "rows") return ingestRows(db, body);
   const date = String(body.date || "");
   if (!DATE_RE.test(date)) return json({ error: "bad_date" }, 400);
   const videos = Array.isArray(body.videos) ? body.videos : [];
@@ -291,6 +332,33 @@ async function query(db, body, cols) {
     return json({ rows: r.results || [] });
   }
   if (op === "review_set") return reviewSet(db, body, cols);
+  // API 원본 저장소: 데이터셋 목록·현황
+  if (op === "datasets") {
+    const r = await db.prepare(`SELECT a.dataset, COUNT(*) AS rows, MIN(a.date) AS first, MAX(a.date) AS last,
+        MAX(a.updated_at) AS updated_at, s.date_from, s.date_to, s.synced_at
+      FROM api_rows a LEFT JOIN api_sync s ON s.dataset = a.dataset
+      GROUP BY a.dataset ORDER BY a.dataset`).all();
+    return json({ rows: r.results || [] });
+  }
+  // API 원본 저장소: 한 데이터셋의 행 (기간·키 접두어로 거르기, 최대 5000행씩)
+  if (op === "api_rows") {
+    const dataset = String(body.dataset || "");
+    if (!DATASET_RE.test(dataset)) return json({ error: "bad_dataset" }, 400);
+    const where = ["dataset = ?"], args = [dataset];
+    if (DATE_RE.test(String(body.from || ""))) { where.push("date >= ?"); args.push(body.from); }
+    if (DATE_RE.test(String(body.to || ""))) { where.push("date <= ?"); args.push(body.to); }
+    if (body.key_prefix) { where.push("key >= ? AND key < ?"); args.push(String(body.key_prefix), String(body.key_prefix) + "\uffff"); }
+    const limit = Math.min(Math.max(parseInt(body.limit, 10) || 1000, 1), 5000);
+    const offset = Math.max(parseInt(body.offset, 10) || 0, 0);
+    const r = await db.prepare(`SELECT key, date, data, updated_at FROM api_rows WHERE ${where.join(" AND ")}
+      ORDER BY date, key LIMIT ? OFFSET ?`).bind(...args, limit, offset).all();
+    const rows = (r.results || []).map((x) => {
+      let data = null;
+      try { data = JSON.parse(x.data); } catch { data = x.data; }
+      return { key: x.key, date: x.date, updated_at: x.updated_at, data };
+    });
+    return json({ rows, next_offset: rows.length === limit ? offset + limit : null });
+  }
   if (op === "retainers") {
     const r = await db.prepare(`SELECT t.*, v.title AS video_title, p.name AS product_name,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = t.video_id) AS gmv,
