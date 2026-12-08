@@ -13,7 +13,8 @@
 
   var HUB = "https://dalba-hub.vercel.app/";
   var TOOLS = [
-    { ko: "계약 관리", en: "Contracts", url: "https://dalba-creator-contracts.vercel.app/", host: "dalba-creator-contracts.vercel.app" },
+    { ko: "계약 관리", en: "Contracts", url: "https://dalba-creator-contracts.vercel.app/", host: "dalba-creator-contracts.vercel.app", alt: "dalba-contracts.vercel.app", not: "/uploads" },
+    { ko: "Marketing Cost", en: "Marketing Cost", url: "https://dalba-creator-contracts.vercel.app/uploads", host: "dalba-creator-contracts.vercel.app", alt: "dalba-contracts.vercel.app", path: "/uploads" },
     { ko: "콘텐츠 분석기", en: "Content analyzer", url: "https://dalba-content-analyzer.vercel.app/", host: "dalba-content-analyzer.vercel.app" },
     { ko: "매출 분석기", en: "Sales analyzer", url: "https://project-zizml.vercel.app/why.html", host: "project-zizml.vercel.app" },
     { ko: "메일 아웃리치", en: "Email outreach", url: "https://dalba-outreach.vercel.app/index.html", host: "dalba-outreach.vercel.app" },
@@ -24,6 +25,14 @@
     var m = document.cookie.match(/(?:^|; )dalba_lang=(\w+)/);
     if (m) return m[1] === "en" ? "en" : "ko";
     return (document.documentElement.lang || "").slice(0, 2) === "en" && !/[가-힣]/.test(document.title) ? "en" : "ko";
+  }
+
+  // A tool can share its site with another menu item: "path" claims one section, "not" gives it up.
+  function on(t) {
+    var p = location.pathname;
+    if (location.hostname !== t.host && location.hostname !== t.alt) return false;
+    if (t.path) return p.indexOf(t.path) === 0;
+    return !(t.not && p.indexOf(t.not) === 0);
   }
 
   function build() {
@@ -46,7 +55,7 @@
     var html = '<a class="home" href="' + HUB + '">d\'Alba</a>';
     for (var i = 0; i < TOOLS.length; i++) {
       var t = TOOLS[i];
-      html += '<a href="' + t.url + '"' + (location.hostname === t.host ? ' class="on" aria-current="page"' : "") + ">" + (l === "en" ? t.en : t.ko) + "</a>";
+      html += '<a href="' + t.url + '"' + (on(t) ? ' class="on" aria-current="page"' : "") + ">" + (l === "en" ? t.en : t.ko) + "</a>";
     }
     root.innerHTML = "<style>" + css + '</style><nav class="bar" aria-label="d\'Alba tools">' + html + "</nav>";
     document.body.insertBefore(host, document.body.firstChild);
