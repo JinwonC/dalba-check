@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl } from "../../lib/client";
 import { ProductPicker } from "../productpicker";
+import { PaidBadge, costText } from "../paidbadge";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -68,13 +69,14 @@ export default function Creators() {
     for (const r of data.rows) {
       const u = r.username || "(알 수 없음)";
       if (!m.has(u)) m.set(u, { username: u, videos: [], retainer: 0, reshoot: 0, bad: 0, gmv: 0, views: 0, last: 0,
-        products: new Map(), notes: [], reviewers: new Set() });
+        products: new Map(), notes: [], reviewers: new Set(), paid: 0, cost: 0 });
       const c = m.get(u);
       c.videos.push(r);
       c.retainer += r.retainer ? 1 : 0; c.reshoot += r.reshoot ? 1 : 0; c.bad += r.bad ? 1 : 0;
       c.gmv += r.gmv || 0; c.views += r.views || 0; c.last = Math.max(c.last, r.updated_at || 0);
       if (r.product_id) c.products.set(r.product_id, (c.products.get(r.product_id) || 0) + 1);
       if (r.note) c.notes.push(r.note);
+      if (r.paid) { c.paid += 1; c.cost += r.cost || 0; }
       if (r.reviewer) c.reviewers.add(r.reviewer);
     }
     return [...m.values()].map((c) => ({
@@ -139,7 +141,8 @@ export default function Creators() {
                         <td className="num">{c.retainer ? <span className="cnt good">{c.retainer}</span> : <span className="muted">0</span>}</td>
                         <td className="num">{c.reshoot ? <span className="cnt warn">{c.reshoot}</span> : <span className="muted">0</span>}</td>
                         <td className="num">{c.bad ? <span className="cnt bad">{c.bad}</span> : <span className="muted">0</span>}</td>
-                        <td className="num small">{usd(c.gmv)}<br /><span className="muted">{int(c.views)} 조회</span></td>
+                        <td className="num small">{usd(c.gmv)}<br /><span className="muted">{int(c.views)} 조회</span>
+                          {c.paid > 0 && <div><span className="badge paid">유가 {c.paid}{c.cost ? ` · ${costText(c.cost)}` : ""}</span></div>}</td>
                         <td className="small ce-prods">
                           {[...c.products.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => (
                             <div key={id} title={pname.get(id)} className="ce-prod">{pname.get(id) || id} <span className="muted">×{n}</span></div>
@@ -162,6 +165,7 @@ export default function Creators() {
                               {c.videos.map((r) => (
                                 <tr key={r.video_id}>
                                   <td><a className="vtitle" href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" title={r.title}>{r.title || r.video_id}</a>
+                                    <PaidBadge r={r} />
                                     <div className="muted small">{(r.post_time || "").slice(0, 10)} 게시</div></td>
                                   <td className="small ce-prod" title={r.product_name}>{r.product_name || "-"}</td>
                                   <td className="num small">{usd(r.gmv)}<br /><span className="muted">{int(r.views)}</span></td>
@@ -187,7 +191,7 @@ export default function Creators() {
           </div>
         )}
       </section>
-      <p className="muted small">평가 영상 성과 = 평가한 영상들의 게시 후 누적 GMV·조회수 합계. 메모 요약은 메모에서 여러 번 나온 단어입니다. 행을 누르면 영상별 평가와 메모 전체가 보입니다.</p>
+      <p className="muted small">평가 영상 성과 = 평가한 영상들의 게시 후 누적 GMV·조회수 합계 (유가 = 유/무가 성과 트래킹 시트에서 PAID인 영상 수 · 비용 합). 메모 요약은 메모에서 여러 번 나온 단어입니다. 행을 누르면 영상별 평가와 메모 전체가 보입니다.</p>
     </main>
   );
 }

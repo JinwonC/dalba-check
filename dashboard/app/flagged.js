@@ -4,6 +4,7 @@ import { api, usd, int, tiktokUrl } from "../lib/client";
 import { usePick, PickBox, PickBar } from "./multiopen";
 import { useOwnerFilter, OwnerSelect } from "./ownerfilter";
 import { ProductPicker } from "./productpicker";
+import { PaidBadge } from "./paidbadge";
 const ownerOf = (r) => r.reviewer || "";
 
 // 재촬영 진행: 요청 전 → 요청함 → 재촬영 완료 (+ 안 함)
@@ -32,6 +33,7 @@ function ReshootRow({ r, onSaved, pick }) {
       <PickBox r={r} pick={pick} />
       <td>
         <a href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" className="vtitle" title={r.title}>{r.title || r.video_id}</a>
+        <PaidBadge r={r} />
         <div className="muted small">{(r.post_time || "").slice(0, 10)} 게시</div>
       </td>
       <td>{r.username ? <a href={`https://www.tiktok.com/@${r.username}`} target="_blank" rel="noreferrer">@{r.username}</a> : "-"}</td>
@@ -142,6 +144,7 @@ export default function Flagged({ kind }) {
                       <PickBox r={r} pick={pick} />
                       <td>
                         <a href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" className="vtitle" title={r.title}>{r.title || r.video_id}</a>
+                        <PaidBadge r={r} />
                         <div className="muted small">{(r.post_time || "").slice(0, 10)} 게시</div>
                       </td>
                       <td>{r.username ? <a href={`https://www.tiktok.com/@${r.username}`} target="_blank" rel="noreferrer">@{r.username}</a> : "-"}</td>

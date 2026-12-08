@@ -43,6 +43,10 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_vp_product ON video_products(product_id)",
   `CREATE TABLE IF NOT EXISTS sync_log (date TEXT PRIMARY KEY, videos INTEGER, synced_at INTEGER)`,
   "CREATE INDEX IF NOT EXISTS idx_videos_post ON videos(post_time)",
+  // 유/무가: 시트 '유/무가 성과 트래킹 (GMV)'에서 (paid_to_d1.py)
+  `CREATE TABLE IF NOT EXISTS paid_videos (
+     video_id TEXT PRIMARY KEY, paid INTEGER, cost REAL, handle TEXT, owner TEXT, product TEXT,
+     posted_on TEXT, round TEXT, content_type TEXT, updated_at INTEGER)`,
   // 매니저 검수: 영상별 판단 (retainer=리테이너 후보, reshoot=재촬영 유도)
   `CREATE TABLE IF NOT EXISTS reviews (
      video_id TEXT PRIMARY KEY, retainer INTEGER DEFAULT 0, reshoot INTEGER DEFAULT 0,
@@ -95,7 +99,26 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // body: { date, reset, final, total, videos: [{id,title,username,post_time,gmv,views,sku_orders,units_sold,ctr,products:[{id,name}]}] }
 //  reset=true  : 그 날짜 기존 행을 먼저 지움 (하루치를 다 받은 뒤 첫 배치에만)
 //  final=true  : 마지막 배치 → sync_log에 완료 기록
+async function ingestPaid(env, body) {
+  const rows = Array.isArray(body.videos) ? body.videos.filter((v) => v && /^\d{15,20}$/.test(String(v.id))) : [];
+  if (!rows.length) return json({ ok: true, written: 0 });
+  const r = await env.DATA.prepare(`INSERT INTO paid_videos (video_id, paid, cost, handle, owner, product, posted_on, round, content_type, updated_at)
+    SELECT json_extract(value,'$.id'), CASE WHEN json_extract(value,'$.paid') THEN 1 ELSE 0 END, json_extract(value,'$.cost'),
+      json_extract(value,'$.handle'), json_extract(value,'$.owner'), json_extract(value,'$.product'),
+      json_extract(value,'$.posted_on'), json_extract(value,'$.round'), json_extract(value,'$.content_type'), ?2
+    FROM json_each(?1) WHERE true
+    ON CONFLICT(video_id) DO UPDATE SET paid = excluded.paid, cost = excluded.cost, handle = excluded.handle,
+      owner = excluded.owner, product = excluded.product, posted_on = excluded.posted_on, round = excluded.round,
+      content_type = excluded.content_type, updated_at = excluded.updated_at
+    WHERE paid_videos.paid IS NOT excluded.paid OR paid_videos.cost IS NOT excluded.cost OR paid_videos.owner IS NOT excluded.owner
+      OR paid_videos.product IS NOT excluded.product OR paid_videos.content_type IS NOT excluded.content_type
+      OR paid_videos.handle IS NOT excluded.handle OR paid_videos.posted_on IS NOT excluded.posted_on OR paid_videos.round IS NOT excluded.round`)
+    .bind(JSON.stringify(rows), Math.floor(Date.now() / 1000)).run();
+  return json({ ok: true, written: r.meta?.changes ?? 0 });
+}
+
 async function ingest(env, body) {
+  if (body.kind === "paid") return ingestPaid(env, body);
   const date = String(body.date || "");
   if (!DATE_RE.test(date)) return json({ error: "bad_date" }, 400);
   const videos = Array.isArray(body.videos) ? body.videos : [];
@@ -278,8 +301,10 @@ async function query(env, body) {
         (SELECT name FROM products p WHERE p.product_id = COALESCE(rv.product_id,
            (SELECT product_id FROM video_products vp WHERE vp.video_id = rv.video_id LIMIT 1))) AS product_name,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = rv.video_id) AS gmv,
-        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = rv.video_id) AS views
+        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = rv.video_id) AS views,
+        pv.paid, pv.cost
       FROM reviews rv LEFT JOIN videos v ON v.video_id = rv.video_id
+      LEFT JOIN paid_videos pv ON pv.video_id = rv.video_id
       WHERE rv.${col} = 1 ORDER BY rv.updated_at DESC LIMIT 2000`).all();
     return json({ rows: r.results || [] });
   }
@@ -296,8 +321,10 @@ async function query(env, body) {
         rv.retainer, rv.reshoot, rv.bad, rv.note, rv.reviewer, rv.updated_at, rv.retainer_at, rv.reshoot_at, rv.bad_at,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = rv.video_id) AS gmv,
         (SELECT SUM(views) FROM video_daily d WHERE d.video_id = rv.video_id) AS views
+      , pv.paid, pv.cost
       FROM reviews rv JOIN videos v ON v.video_id = rv.video_id
       LEFT JOIN products p ON p.product_id = rv.product_id
+      LEFT JOIN paid_videos pv ON pv.video_id = rv.video_id
       WHERE (rv.retainer = 1 OR rv.reshoot = 1 OR rv.bad = 1 OR COALESCE(rv.note, '') <> '')
       ORDER BY rv.updated_at DESC LIMIT 20000`).all();
     const t = await db.prepare(`SELECT username, stage, existing, updated_at FROM retainers ORDER BY updated_at DESC`).all();
@@ -384,8 +411,10 @@ async function query(env, body) {
         rv.retainer, rv.reshoot, ${hasAll() ? "rv.bad, rv.retainer_at, rv.reshoot_at, rv.bad_at" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
         (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
            ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
-        (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing
+        (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing,
+        pv.paid, pv.cost, pv.content_type
       FROM videos v
+      LEFT JOIN paid_videos pv ON pv.video_id = v.video_id
       LEFT JOIN video_products vp ON vp.video_id = v.video_id
       LEFT JOIN products p ON p.product_id = vp.product_id
       LEFT JOIN reviews rv ON rv.video_id = v.video_id

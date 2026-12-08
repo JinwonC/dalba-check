@@ -4,6 +4,7 @@ import { api, usd, int, tiktokUrl, addDays, getReviewer, setReviewerName } from 
 import { usePick, PickBox, PickBar } from "../multiopen";
 import { TikTokPlayer } from "../player";
 import { ProductPicker } from "../productpicker";
+import { PaidBadge, costText } from "../paidbadge";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -63,6 +64,7 @@ function Row({ r, status, onSave, onOpen, pick }) {
           onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(r); }}>
           ▶ {r.title || r.video_id}
         </a>
+        <PaidBadge r={r} />
       </td>
       <td><Creator r={r} /></td>
       <td className="num">{(r.post_time || "").slice(5, 16)}</td>
@@ -108,6 +110,7 @@ function Viewer({ list, idx, setIdx, statusOf, onSave }) {
             <dt>게시</dt><dd>{(r.post_time || "").slice(0, 16)}</dd>
             <dt>조회수</dt><dd>{int(r.views)}</dd>
             <dt>GMV</dt><dd>{usd(r.gmv)}</dd>
+            <dt>유/무가</dt><dd>{r.paid ? <><span className="badge paid">유가</span> {r.cost ? `비용 ${costText(r.cost)}` : "비용 미기입"}</> : <span className="muted">무가</span>}</dd>
           </dl>
           <div className="modal-checks"><Checks r={r} onSave={save} /></div>
           <Note r={r} onSave={save} className="note-input wide" />

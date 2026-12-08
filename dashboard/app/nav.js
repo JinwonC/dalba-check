@@ -35,7 +35,7 @@ export default function Shell({ children }) {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><span className="dot">d</span> d'Alba Content</div>
+        <div className="brand"><span className="dot">d</span> 콘텐츠 데이터 <span className="muted small">dalruva</span></div>
         {LINKS.map((l) => {
           const head = l.group !== lastGroup ? <div className="section">{l.group}</div> : null;
           lastGroup = l.group;
