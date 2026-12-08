@@ -1,0 +1,59 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>d'Alba 크리에이터 계약 사용 흐름</title>
+<style>
+:root{--bg:#f9f9f7;--ink:#141414;--muted:#6f6c62;--line:#e3e1d8;--yellow:#f2c029;--wash:#fbefc4}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.board{width:1180px;max-width:100%;margin:0 auto;padding:40px 28px 56px}
+header h1{margin:0;font-size:32px;letter-spacing:-.03em} header p{margin:6px 0 0;color:var(--muted);font-size:16px}
+.heads{display:grid;grid-template-columns:1fr 64px 1fr;margin:22px 0 0;position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0}
+.heads div{text-align:center;font-weight:900;letter-spacing:.14em;padding:10px;border-radius:10px;font-size:14px}
+.heads .b{background:var(--ink);color:#fff} .heads .c{background:var(--yellow);grid-column:3}
+.heads small{display:block;font-weight:600;letter-spacing:0;font-size:12px;opacity:.8}
+.flow{position:relative} .flow::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:3px solid var(--ink);transform:translateX(-1.5px)}
+.phase{position:relative;z-index:2;width:max-content;margin:18px auto 10px;padding:7px 18px;background:#fff;border:2px solid var(--ink);border-radius:999px;font-weight:800;font-size:15px;display:flex;gap:10px;align-items:center}
+.phase b{background:var(--ink);color:#fff;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;font-size:12px}
+.row{display:grid;grid-template-columns:1fr 64px 1fr;align-items:start;padding:10px 0}
+.rail{display:flex;justify-content:center;padding-top:14px;position:relative}
+.num{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:17px;border:3px solid var(--ink);z-index:2}
+.brand .num{background:var(--ink);color:#fff} .creator .num{background:var(--yellow)}
+.brand .rail::before,.creator .rail::after{content:"";position:absolute;top:34px;width:16px;border-top:3px dashed var(--ink)} .brand .rail::before{left:-6px} .creator .rail::after{right:-6px}
+.card{border-radius:14px;padding:16px;display:grid;gap:12px}
+.brand .card{background:#fff;border:1px solid var(--line);margin-right:10px} .creator .card{background:var(--wash);border:1px solid #ecd98a;margin-left:10px;grid-template-columns:1fr 210px;align-items:start}
+.who{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--muted)}
+.cap h3{margin:2px 0 4px;font-size:19px;letter-spacing:-.01em} .cap p{margin:0;font-size:14.5px;color:#45413c}
+.shot{margin:0;background:#fff;overflow:hidden;border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,20,20,.08)} .shot img{display:block;width:100%;height:auto}
+.shot.wide{border-radius:10px} .shot.phone{width:210px;border-radius:24px;border:5px solid var(--ink)}
+footer{margin-top:26px;font-size:13px;color:var(--muted);text-align:center}
+@media (max-width:760px){
+  .board{padding:24px 14px 40px} header h1{font-size:24px}
+  .heads{grid-template-columns:1fr 1fr;gap:8px} .heads .c{grid-column:auto}
+  .flow::before{left:21px} .phase{margin-left:0}
+  .row{grid-template-columns:44px 1fr} .rail{grid-column:1;grid-row:1;padding-top:10px} .cell{grid-column:2;grid-row:1} .cell:empty{display:none}
+  .brand .rail::before,.creator .rail::after{display:none} .brand .card,.creator .card{margin:0 0 0 8px} .creator .card{grid-template-columns:1fr} .shot.phone{width:200px}
+}
+</style></head><body><div class="board">
+<header><h1>d'Alba 크리에이터 계약 · 사용 흐름</h1><p>왼쪽은 브랜드(매니저)가 하는 일, 오른쪽은 크리에이터가 하는 일입니다. 번호 순서대로 위에서 아래로 따라가면 됩니다.</p></header>
+<div class="heads"><div class="b">BRAND<small>매니저 화면 · 한국어</small></div><div class="c">CREATOR<small>크리에이터 화면 · 영어, 휴대폰</small></div></div>
+<div class="flow">
+<div class="phase"><b>1</b>계약 · 서명</div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>새 계약서 작성</h3><p>「+ 새 계약서」에서 캠페인, 핸들, 제품별 영상 수, 게시 월, 금액을 입력하고 저장합니다.</p></div><figure class="shot wide"><img src="b1-new.jpg" alt=""></figure></div></div><div class="rail"><span class="num">1</span></div><div class="cell right"></div></div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>홈 링크 전달</h3><p>계약 화면의 「크리에이터 홈 링크」를 복사해 크리에이터에게 보냅니다. 크리에이터당 링크는 하나입니다.</p></div><figure class="shot wide"><img src="b2-link.jpg" alt=""></figure></div></div><div class="rail"><span class="num">2</span></div><div class="cell right"></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">3</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>홈 링크 열기</h3><p>진행 중인 캠페인과 할 일이 한 화면에 보입니다. 해당 건을 눌러 들어갑니다.</p></div><figure class="shot phone"><img src="c3-home.jpg" alt=""></figure></div></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">4</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>조건·계약서 확인</h3><p>핵심 조건을 먼저 보고 계약서 전문을 확인합니다. 다르면 「Request changes」를 누릅니다.</p></div><figure class="shot phone"><img src="c4-terms.jpg" alt=""></figure></div></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">5</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>은행 정보 입력</h3><p>송금받을 계좌 정보를 입력합니다. 미국은 라우팅 넘버와 스위프트 코드가 필수입니다.</p></div><figure class="shot phone"><img src="c5-bank.jpg" alt=""></figure></div></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">6</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>인보이스 확인</h3><p>입력한 정보로 인보이스가 자동으로 만들어집니다. 따로 보낼 필요가 없습니다.</p></div><figure class="shot phone"><img src="c6-invoice.jpg" alt=""></figure></div></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">7</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>서명</h3><p>이름과 이메일을 넣고 이름을 입력해 서명합니다. 매니저에게 알림 메일이 갑니다.</p></div><figure class="shot phone"><img src="c7-sign.jpg" alt=""></figure></div></div></div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>서명 확인</h3><p>목록의 2단계 「결재 및 날인」으로 넘어옵니다. 「내 할 일」로 표시됩니다.</p></div><figure class="shot wide"><img src="b8-list.jpg" alt=""></figure></div></div><div class="rail"><span class="num">8</span></div><div class="cell right"></div></div>
+<div class="phase"><b>2</b>날인</div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>날인 요청 · 날인 받음</h3><p>「드라이브에 저장」 → 「날인 요청」. 시트에 한 줄이 올라갑니다. 날인본이 오면 「회사 날인 받음」을 누릅니다.</p></div><figure class="shot wide"><img src="b9-stamp.jpg" alt=""></figure></div></div><div class="rail"><span class="num">9</span></div><div class="cell right"></div></div>
+<div class="phase"><b>3</b>콘텐츠</div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">10</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>드래프트 업로드</h3><p>영상마다 카드가 있습니다. 휴대폰 앨범에서 영상을 골라 올립니다. 승인 전에는 게시하지 않습니다.</p></div><figure class="shot phone"><img src="c11-upload.jpg" alt=""></figure></div></div></div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>드래프트 검토 · 피드백</h3><p>영상을 멈추고 네모를 그려 코멘트를 남깁니다. 「수정 요청」 또는 「드래프트 승인」을 누릅니다.</p></div><figure class="shot wide"><img src="b12-review.jpg" alt=""></figure></div></div><div class="rail"><span class="num">11</span></div><div class="cell right"></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">12</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>피드백 확인 · 수정본 업로드</h3><p>피드백을 누르면 그 지점에서 멈추고 네모가 보입니다. 같은 카드에서 버전 2를 올립니다.</p></div><figure class="shot phone"><img src="c13-feedback.jpg" alt=""></figure></div></div></div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>수정본 확인 · 승인</h3><p>이전 피드백이 옆에 나옵니다. 반영 여부를 체크하고 「드래프트 승인」을 누릅니다.</p></div><figure class="shot wide"><img src="b14-approve.jpg" alt=""></figure></div></div><div class="rail"><span class="num">13</span></div><div class="cell right"></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">14</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>게시 · 링크와 스파크 코드 제출</h3><p>승인되면 영상을 게시하고, 영상 링크와 스파크 코드를 입력합니다.</p></div><figure class="shot phone"><img src="c15-publish.jpg" alt=""></figure></div></div></div>
+<div class="phase"><b>4</b>송금</div>
+<div class="row brand"><div class="cell left"><div class="card"><div class="cap"><span class="who">BRAND</span><h3>콘텐츠 완료 · 송금 요청</h3><p>「콘텐츠 수급 완료」 → 요청일·예정일·추진 목적 입력 → 「송금 요청 기록」. 송금되면 「송금 완료」를 누릅니다.</p></div><figure class="shot wide"><img src="b16-transfer.jpg" alt=""></figure></div></div><div class="rail"><span class="num">15</span></div><div class="cell right"></div></div>
+<div class="row creator"><div class="cell left"></div><div class="rail"><span class="num">16</span></div><div class="cell right"><div class="card"><div class="cap"><span class="who">CREATOR</span><h3>완료</h3><p>홈의 「Finished」로 이동하고 송금 안내 메일을 받습니다.</p></div><figure class="shot phone"><img src="c17-done.jpg" alt=""></figure></div></div></div>
+</div>
+<footer>빨간 테두리는 그 단계에서 누르거나 확인할 곳입니다 · 화면은 테스트 데이터입니다 · dalba-creator-contracts.vercel.app</footer>
+</div></body></html>
