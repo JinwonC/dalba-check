@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { requireUser } from "@/lib/session";
 import { mutate } from "@/lib/store";
@@ -64,5 +64,10 @@ export async function unmarkRequested(keys: string[]): Promise<void> {
     keys.forEach((k) => delete next[k]);
     return next;
   });
+  revalidatePath("/uploads");
+}
+
+export async function refreshUploads() {
+  revalidateTag("af-list");
   revalidatePath("/uploads");
 }

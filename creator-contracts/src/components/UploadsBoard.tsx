@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CHANNEL_GROUPS, CURRENCIES, GROUPS, ITEMS, MAX_ROWS, productGroup, toBoardRows, usd, type BoardRow, type Requested, type Similar, type Upload } from "@/lib/af";
-import { previewRequest, submitRequest, unmarkRequested } from "@/app/(app)/uploads/actions";
+import { previewRequest, refreshUploads, submitRequest, unmarkRequested } from "@/app/(app)/uploads/actions";
 
 type Col = "d" | "h" | "p" | "m" | "paid" | "r" | "c";
 type Preview = { rows: BoardRow[]; next: number | null; similar: Similar[][]; note: string; done: number | null; written: string[][] };
 
 const COLS: [Col, string][] = [["d", "업로드일"], ["h", "인플루언서"], ["p", "제품"], ["m", "담당자"], ["paid", "구분"], ["r", "회차"], ["c", "비용"]];
 const MAP_KEY = "af-product-groups";
+const PAGE = 100;
 
 const count = (list: Upload[], f: (u: Upload) => string) => {
   const m = new Map<string, number>();
@@ -39,6 +40,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
   const [busy, start] = useTransition();
   const drag = useRef<null | boolean>(null);
   const skip = useRef(false);
+  const [shown, setShown] = useState(PAGE);
   const pvBox = useRef<HTMLDivElement>(null);
   const pvOpen = !!pv;
   useEffect(() => {
@@ -83,6 +85,9 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
       return (sort.desc ? -n : n) || a.d.localeCompare(b.d) || a.h.localeCompare(b.h);
     });
   }, [inMonth, from, to, paid, mgr, prods, q, state, sort, requested]);
+
+  // Only a page of rows is drawn at a time; drawing every row made checking and dragging slow.
+  useEffect(() => setShown(PAGE), [mon, from, to, paid, mgr, prods, q, state, sort]);
 
   const picked = uploads.filter((u) => sel.has(u.k) && can(u));
   const selectable = rows.filter(can);
@@ -223,7 +228,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
         </div>
         <div className="row small muted">
           <span>{loadedAt} 시트 기준</span>
-          <button type="button" className="btn btn-sm" onClick={() => router.refresh()}>시트 새로 불러오기</button>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => start(async () => { await refreshUploads(); router.refresh(); })}>{busy ? "불러오는 중…" : "시트 새로 불러오기"}</button>
           {filtered && <button type="button" className="btn btn-sm btn-ghost" onClick={reset}>필터 지우기</button>}
           <span>체크 칸을 누른 채 아래로 끌면 여러 줄이 한 번에 선택됩니다.</span>
         </div>
@@ -245,7 +250,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 1500).map((u) => {
+            {rows.slice(0, shown).map((u) => {
               const ok = can(u);
               const on = sel.has(u.k);
               return (
@@ -276,7 +281,13 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
           </tbody>
         </table>
       </div>
-      {rows.length > 1500 && <p className="hint">처음 1,500건만 표시했습니다. 필터를 좁혀 주세요.</p>}
+      {rows.length > shown && (
+        <div className="row af-more">
+          <span className="muted small">{rows.length}건 중 {shown}건 표시</span>
+          <button type="button" className="btn btn-sm" onClick={() => setShown((n) => n + PAGE)}>100건 더 보기</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShown(rows.length)}>전부 보기</button>
+        </div>
+      )}
 
       {pv && (
         <div className="card af-pv" ref={pvBox}>

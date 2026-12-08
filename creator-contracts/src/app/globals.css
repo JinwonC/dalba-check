@@ -849,3 +849,4 @@ details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-botto
 .af-pv .w-m { width: 130px; }
 .af-code { font-size: 11px; white-space: nowrap; }
 .af-pv td select { min-width: 76px; }
+.af-more { justify-content: center; margin: 12px 0; }
