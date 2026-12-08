@@ -809,7 +809,7 @@ details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-botto
 .af-stat span { font-size: 12px; color: var(--muted); }
 .af-filters { display: grid; gap: 12px; }
 .af-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.af-grid input, .af-grid select { width: 100%; }
+.af-grid input:not([type="checkbox"]), .af-grid select { width: 100%; }
 .af-scroll { overflow-x: auto; margin: 10px 0; }
 .af-pv .table td { padding: 6px 6px; vertical-align: middle; }
 .af-pv .table input, .af-pv .table select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
