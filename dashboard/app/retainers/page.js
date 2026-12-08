@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl, getReviewer } from "../../lib/client";
+import { useOwnerFilter, OwnerSelect } from "../ownerfilter";
+
+// 담당자: 직접 입력한 값이 없으면 리테이너 후보로 체크한 검수자
+const ownerOf = (r) => r.owner || r.created_by || "";
 
 // 진행 순서: 후보 → 컨택 → 계약서 요청 → 협업중 → 협업완료  (+ 보류, 무산)
 const STAGES = [
@@ -17,7 +21,7 @@ const today = () => new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10)
 
 function Card({ r, onSaved }) {
   const [v, setV] = useState({ stage: r.stage, contacted_on: r.contacted_on || "", existing: !!r.existing,
-    owner: r.owner || "", note: r.note || "" });
+    owner: ownerOf(r), note: r.note || "" });
   const [state, setState] = useState("");
   async function save(next) {
     const n = { ...v, ...next };
@@ -64,7 +68,7 @@ function Card({ r, onSaved }) {
         <label className="chk"><input type="checkbox" checked={v.existing} onChange={(e) => save({ existing: e.target.checked })} /> 이미 협업 중</label>
       </td>
       <td><input value={v.owner} placeholder="담당자" style={{ width: 80, minWidth: 0 }} onChange={(e) => setV({ ...v, owner: e.target.value })}
-        onBlur={() => v.owner !== (r.owner || "") && save({})} /></td>
+        onBlur={() => v.owner !== ownerOf(r) && save({})} /></td>
       <td><input className="note-input" value={v.note} placeholder="메모" onChange={(e) => setV({ ...v, note: e.target.value })}
         onBlur={() => v.note !== (r.note || "") && save({})} /></td>
       <td className="muted small status">{state || (r.created_by ? `등록 ${r.created_by}` : "")}</td>
@@ -88,7 +92,8 @@ export default function Retainers() {
     return c;
   }, [rows]);
 
-  const shown = rows.filter((r) =>
+  const of = useOwnerFilter(rows, ownerOf);
+  const shown = rows.filter((r) => of.match(r) &&
     (filter === "all" || (filter === "active" ? !["done", "drop"].includes(r.stage) : r.stage === filter)) &&
     (!q || (r.username || "").toLowerCase().includes(q.toLowerCase().replace(/^@/, ""))));
 
@@ -124,6 +129,7 @@ export default function Retainers() {
           ))}
           <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>전체</button>
         </div>
+        <OwnerSelect f={of} />
         <input placeholder="크리에이터 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </section>
 

@@ -213,9 +213,9 @@ async function reviewSet(db, body) {
       const open = await db.prepare(`SELECT id FROM retainers WHERE username = ? AND stage NOT IN ('done','drop') LIMIT 1`)
         .bind(user).first();
       if (!open) {
-        const r = await db.prepare(`INSERT INTO retainers (username, video_id, product_id, stage, created_by, created_at, updated_at)
-            VALUES (?,?,?,?,?,?,?)`)
-          .bind(user, vid, clip(body.product_id, 40), "candidate", clip(body.reviewer, 60), now, now).run();
+        const r = await db.prepare(`INSERT INTO retainers (username, video_id, product_id, stage, owner, created_by, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?)`)
+          .bind(user, vid, clip(body.product_id, 40), "candidate", clip(body.reviewer, 60), clip(body.reviewer, 60), now, now).run();
         created = r.meta?.last_row_id ?? true;
       }
     }

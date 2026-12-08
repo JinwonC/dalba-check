@@ -156,3 +156,5 @@ td.pick input { width: 16px; height: 16px; accent-color: var(--accent); cursor: 
 .watch-item { padding: 8px; margin: 0; }
 .watch-item iframe { width: 100%; aspect-ratio: 9 / 16; border: 0; border-radius: 8px; background: #000; display: block; }
 .watch-meta { display: flex; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; }
+.stages { min-width: 300px; }
+.stages button { white-space: nowrap; }

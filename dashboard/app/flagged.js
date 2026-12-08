@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl } from "../lib/client";
 import { usePick, PickBox, PickBar } from "./multiopen";
+import { useOwnerFilter, OwnerSelect } from "./ownerfilter";
+const ownerOf = (r) => r.reviewer || "";
 
 // 재촬영 진행: 요청 전 → 요청함 → 재촬영 완료 (+ 안 함)
 const STATUS = [
@@ -45,12 +47,12 @@ function ReshootRow({ r, onSaved, pick }) {
       </td>
       <td><input type="date" value={on} onChange={(e) => save(st, e.target.value)} /></td>
       <td className="small">{r.note || ""}</td>
-      <td className="muted small status">{msg || (r.reviewer ? `검수 ${r.reviewer}` : "")}</td>
+      <td className="muted small status">{msg || (r.reviewer ? `담당 ${r.reviewer}` : "")}</td>
     </tr>
   );
 }
 
-const BAD_COLS = ["영상", "크리에이터", "제품", "성과", "체크일", "메모", "검수"];
+const BAD_COLS = ["영상", "크리에이터", "제품", "성과", "체크일", "메모", "담당"];
 
 export default function Flagged({ kind }) {
   const [rows, setRows] = useState([]);
@@ -78,7 +80,9 @@ export default function Flagged({ kind }) {
     return c;
   }, [rows]);
 
+  const of = useOwnerFilter(rows, ownerOf);
   const shown = rows.filter((r) => {
+    if (!of.match(r)) return false;
     if (product && r.pid !== product) return false;
     if (kind === "bad") return true;
     const st = r.reshoot_status || "todo";
@@ -120,6 +124,7 @@ export default function Flagged({ kind }) {
             {products.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
+        <OwnerSelect f={of} label="담당자(검수자)" />
         <span className="muted">{int(shown.length)}개</span>
       </section>
 
