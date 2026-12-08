@@ -252,8 +252,89 @@ async function buildCsText(env, evt) {
   return lines.join("\n");
 }
 
+// ───────── FBT 입고 (Inbound FBT order status change) ─────────
+// 페이로드의 inbound_order_id로 입고 주문 상세를 조회해 계획/입고 수량을 붙인다. D1(DATA)에도 기록.
+const FBT_ST_KO = {
+  CREATED: "생성", SHIPPED: "발송", IN_TRANSIT: "운송 중", ARRIVED: "창고 도착", RECEIVING: "입고 중",
+  PARTIALLY_RECEIVED: "일부 입고", RECEIVED: "입고 완료", COMPLETED: "입고 완료", CANCELLED: "취소",
+  CANCELED: "취소", CLOSED: "종료",
+};
+const num = (v) => Number(v || 0);
+const fmtN = (v) => num(v).toLocaleString("en-US");
+
+async function fbtInboundDetail(env, id) {
+  const d = await tts(env, "GET", "/fbt/202409/inbound_orders", { ids: String(id).replace(/^IBR/i, "") });
+  if (!d || d.code !== 0) { console.log("fbt detail", d && d.code, d && d.message); return null; }
+  return ((d.data || {}).inbound_orders || [])[0] || null;
+}
+
+async function logFbt(env, evt, io) {
+  if (!env.DATA) return;
+  const d = evt.data || {};
+  const now = Math.floor(Date.now() / 1000);
+  const day = new Date((num(evt.timestamp) || now) * 1000 - 8 * 3600e3).toISOString().slice(0, 10);
+  const st = [env.DATA.prepare(`INSERT OR IGNORE INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+      VALUES ('fbt_inbound_events', ?, ?, ?, ?, ?)`)
+    .bind(String(evt.tts_notification_id || `${d.inbound_order_id}|${evt.timestamp}`), day, JSON.stringify(evt), now, now)];
+  if (io) {
+    st.push(env.DATA.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+        VALUES ('fbt_inbound_orders', ?, ?, ?, ?, ?)
+        ON CONFLICT(dataset, key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
+      .bind(String(io.id), new Date(num(io.create_time) * 1000 - 8 * 3600e3).toISOString().slice(0, 10),
+        JSON.stringify(io), now, now));
+  }
+  await env.DATA.batch(st);
+}
+
+async function buildFbtText(env, evt, verified) {
+  const d = evt.data || {};
+  const id = d.inbound_order_id;
+  let io = null;
+  try { io = await fbtInboundDetail(env, id); } catch (e) { console.log("fbt err", e.message); }
+  try { await logFbt(env, evt, io); } catch (e) { console.log("fbt log err", e.message); }
+  const rawSt = d.inbound_order_status || d.status || d.order_status ||
+    (io && ((io.order_operation_logs || []).slice(-1)[0] || {}).order_status) || "";
+  const lines = [`*📦 [TikTok Shop US] FBT 입고 — ${FBT_ST_KO[rawSt] || rawSt || "상태 변경"}*`];
+  if (!io) {
+    for (const [k, v] of Object.entries(d)) {
+      if (v === undefined || v === null || v === "") continue;
+      const val = /time$/.test(k) ? fmtTime(v) : (typeof v === "object" ? JSON.stringify(v) : String(v));
+      lines.push(`• ${k}: \`${val.slice(0, 200)}\``);
+    }
+    lines.push("• (입고 상세 조회 실패 — 수량은 다음 알림이나 데일리 적재에서 확인)");
+  } else {
+    const planned = new Map();
+    for (const g of io.planned_goods || []) planned.set(String(g.id), { name: g.name || g.reference_code || g.id, plan: num(g.quantity), ok: 0, bad: 0 });
+    for (const b of io.received_batches || []) {
+      const k = String(b.goods_id);
+      const x = planned.get(k) || { name: k, plan: 0, ok: 0, bad: 0 };
+      x.ok += num(b.normal_quantity); x.bad += num(b.defective_quantity);
+      planned.set(k, x);
+    }
+    let P = 0, O = 0, B = 0;
+    for (const x of planned.values()) { P += x.plan; O += x.ok; B += x.bad; }
+    const pct = P ? ` (${Math.round(((O + B) / P) * 100)}%)` : "";
+    lines.push(`• 입고번호: \`${io.id}\` · 창고: ${(io.warehouse || {}).name || "-"}`);
+    lines.push(`• *합계: ${fmtN(O + B)} / ${fmtN(P)}개${pct}* — 정상 ${fmtN(O)}, 불량 ${fmtN(B)}`);
+    const goods = [...planned.values()].sort((a, b) => b.plan - a.plan);
+    for (const x of goods.slice(0, 15)) {
+      const name = String(x.name).length > 60 ? String(x.name).slice(0, 60) + "…" : x.name;
+      lines.push(`   – ${name}: ${fmtN(x.ok + x.bad)}/${fmtN(x.plan)}${x.bad ? ` (불량 ${fmtN(x.bad)})` : ""}`);
+    }
+    if (goods.length > 15) lines.push(`   – 외 ${goods.length - 15}개 품목`);
+    if (io.expect_arrive_time) lines.push(`• 도착 예정: ${fmtTime(io.expect_arrive_time)}`);
+    if (io.actual_arrive_time) lines.push(`• 실제 도착: ${fmtTime(io.actual_arrive_time)}`);
+    const tr = (io.carriers || []).map((c) => `${c.carrier_name || ""} ${c.tracking_number || ""}`.trim()).filter(Boolean);
+    if (tr.length) lines.push(`• 운송장: ${tr.slice(0, 3).join(", ")}${tr.length > 3 ? ` 외 ${tr.length - 3}건` : ""}`);
+  }
+  if (evt.timestamp) lines.push(`• 발생: ${fmtTime(evt.timestamp)}`);
+  if (!verified) lines.push("⚠️ 서명 불일치 — 테스트 모드라 전달됨 (VERIFY_MODE=log)");
+  return lines.join("\n");
+}
+
 async function buildText(env, evt, verified) {
   if (Number(evt.type) === 14) return buildCsText(env, evt);
+  if ((evt.data || {}).inbound_order_id) return buildFbtText(env, evt, verified);
   const orderId = (evt.data || {}).order_id;
   if (!orderId || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return buildBasic(evt, verified);
   try {

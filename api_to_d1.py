@@ -17,7 +17,8 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
   정산          finance_statements, finance_transactions, finance_payments
   제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
   프로모션      promotions, coupons
-  물류·재고     warehouses, fbt_warehouses, fbt_inventory(일자별 스냅샷), shops
+  물류·재고     warehouses, fbt_warehouses, fbt_inventory(일자별 스냅샷), fbt_inventory_records, fbt_inbound_orders, shops
+               (+ Worker가 웹훅으로 실시간 기록: fbt_inbound_events, fbt_inbound_orders)
   광고          ads_gmv_campaign, ads_gmv_item, ads_spark
 
 권한(scope)이 없는 API(code 105005 등)는 경고만 남기고 다음 데이터셋으로 넘어간다.
@@ -46,7 +47,7 @@ SHOP_CIPHER = vp.VIDEO_SHOP_CIPHER
 LA = ZoneInfo("America/Los_Angeles")
 DEFAULT_DAYS = 7
 MAX_POST_BYTES = 700_000                  # D1 한 값 2MB 제한보다 넉넉히 작게
-NO_SCOPE_CODES = {105005, 105006, 105007, 36009004}   # 권한 없음 계열
+NO_SCOPE_CODES = {105005, 105006, 105007}   # 권한 없음 계열
 
 # 최근 N일 모드에서 데이터셋별 최소 재조회 기간 (나중에 바뀌는 값: 커미션 정산, 정산서 등)
 LOOKBACK_MIN = {"affiliate_orders": 35, "finance_statements": 14, "finance_payments": 14,
@@ -326,9 +327,11 @@ def ds_sample_applications(sink, **_):
 
 
 def ds_target_collaborations(sink, **_):
-    for c in paged("POST", "/affiliate_seller/202508/target_collaborations/search", "target_collaborations",
-                   None, {}, page_size=100):
-        sink.add(str(c.get("id")), la_date(c.get("start_time")), c)
+    # 상태 필터가 필수 → 진행 중(VALID, CANCELING)과 끝난 것(COMPLETED)을 모두 조회
+    for status in ("VALID", "CANCELING", "COMPLETED"):
+        for c in paged("POST", "/affiliate_seller/202508/target_collaborations/search", "target_collaborations",
+                       None, {"collaboration_status": status}, page_size=100):
+            sink.add(str(c.get("id")), la_date(c.get("start_time")), {**c, "collaboration_status": status})
 
 
 def ds_open_collaborations(sink, **_):
@@ -366,6 +369,29 @@ def ds_fbt_inventory(sink, **_):
         goods = it.get("goods") or {}
         gid = goods.get("id") or goods.get("goods_id") or _j(goods)[:80]
         sink.add(f"{today}|{it.get('fbt_warehouse_id')}|{gid}", today, it)
+
+
+def ds_fbt_inventory_records(sink, t0, t1, ctx, **_):
+    """재고 변동 기록 (입고·출고 등 한 건씩). 입고 주문 ID를 모아 다음 단계에서 상세를 받는다."""
+    inbound = set()
+    for a, b in _time_windows(t0, t1):
+        for r in paged("POST", "/fbt/202410/inventory_records/search", "inventory_records", None,
+                       {"create_time_ge": a, "create_time_le": b - 1}, page_size=100):
+            o = r.get("order") or {}
+            key = f"{r.get('create_time')}|{r.get('fbt_warehouse_id')}|{(r.get('goods') or {}).get('id')}|{o.get('id')}|{r.get('changed_quantity')}"
+            sink.add(key, la_date(r.get("create_time")), r)
+            if o.get("type") == "INBOUND_ORDER" and o.get("id"):
+                inbound.add(str(o["id"]))
+    ctx["inbound_ids"] = inbound
+
+
+def ds_fbt_inbound_orders(sink, ctx, **_):
+    """입고 주문 상세 (계획 수량, 배치별 입고 수량, 상태 이력). 재고 변동이 있었던 입고 건만."""
+    ids = sorted(ctx.get("inbound_ids") or [])
+    for i in range(0, len(ids), 20):
+        d = tts("GET", "/fbt/202409/inbound_orders", {"ids": ",".join(ids[i:i + 20])})
+        for io in d.get("inbound_orders") or []:
+            sink.add(str(io.get("id")), la_date(io.get("create_time")), io)
 
 
 def ds_shops(sink, **_):
@@ -424,6 +450,8 @@ DATASETS = [
     ("warehouses", ds_warehouses),
     ("fbt_warehouses", ds_fbt_warehouses),
     ("fbt_inventory", ds_fbt_inventory),
+    ("fbt_inventory_records", ds_fbt_inventory_records),
+    ("fbt_inbound_orders", ds_fbt_inbound_orders),
     ("shops", ds_shops),
     ("ads_gmv_campaign", ds_ads_gmv_campaign),
     ("ads_gmv_item", ds_ads_gmv_item),
