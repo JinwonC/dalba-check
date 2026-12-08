@@ -280,7 +280,10 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
 
       {pv && (
         <div className="card af-pv" ref={pvBox}>
-          <h2>{pv.done ? `관리보드 ${pv.done}행부터 ${pv.rows.length}줄 입력했습니다` : `관리보드에 넣을 줄 ${pv.rows.length}개 · 합계 ${usd(pv.rows.reduce((a, r) => a + (r.amount || 0), 0))}`}</h2>
+          <div className="af-pv-head">
+            <h2>{pv.done ? `관리보드 ${pv.done}행부터 ${pv.rows.length}줄 입력했습니다` : `관리보드에 넣을 줄 ${pv.rows.length}개 · 합계 ${usd(pv.rows.reduce((a, r) => a + (r.amount || 0), 0))}`}</h2>
+            <button type="button" className="btn" disabled={busy && !!pv.next && !pv.done} onClick={() => setPv(null)}>{pv.done ? "닫기" : "✕ 취소 (입력 안 함)"}</button>
+          </div>
           {!pv.done && pv.rows.length > 0 && (
             <>
               <p className="muted small">「북미유럽」 탭 {pv.next ? `${pv.next}행부터` : "빈 행을 찾는 중…"} 입력합니다. 분류코드·구분·채널코드·환율·원화금액·주차는 시트 수식이 채웁니다. 칸을 고칠 수 있습니다.</p>

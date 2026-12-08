@@ -813,6 +813,8 @@ details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-botto
 .af-scroll { overflow-x: auto; margin: 10px 0; }
 .af-pv .table td { padding: 6px 6px; vertical-align: middle; }
 .af-pv .table input, .af-pv .table select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.af-pv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.af-pv-head h2 { margin: 0; }
 .af-pv .w-s { width: 92px; }
 .af-pv .w-l { min-width: 260px; width: 100%; }
 .af-bar { position: sticky; bottom: 12px; z-index: 5; background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
