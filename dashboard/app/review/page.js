@@ -7,25 +7,44 @@ const STAGE_LABEL = {
   done: "협업완료", hold: "보류", drop: "무산",
 };
 
-// 한 행 = 영상 하나 (제품 그룹 안). 체크하면 바로 저장
+// 체크박스 + 체크한 날짜
+function Check({ label, checked, date, tone, onToggle }) {
+  return (
+    <div className="chk-cell">
+      <label className={"chk" + (tone === "bad" ? " bad" : "")}>
+        <input type="checkbox" checked={checked} onChange={(e) => onToggle(e.target.checked)} /> {label}
+      </label>
+      {checked && date && <span className={"chk-date" + (tone === "bad" ? " bad" : "")}>{date}</span>}
+    </div>
+  );
+}
+
+const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+// 한 행 = 영상 하나 (제품 그룹 안). 체크하면 바로 저장되고 체크한 날짜가 표시됨
 function Row({ r, reviewer, onSaved }) {
-  const [retainer, setRetainer] = useState(!!r.retainer);
-  const [reshoot, setReshoot] = useState(!!r.reshoot);
-  const [bad, setBad] = useState(!!r.bad);
-  const [note, setNote] = useState(r.note || "");
+  const [v, setV] = useState({ retainer: !!r.retainer, reshoot: !!r.reshoot, bad: !!r.bad, note: r.note || "" });
+  const [dates, setDates] = useState({ retainer: r.retainer_at, reshoot: r.reshoot_at, bad: r.bad_at });
   const [state, setState] = useState("");
 
   async function save(next) {
     if (!reviewer) { alert("먼저 오른쪽 위에 검수자 이름을 입력하세요 / Enter your name first"); return false; }
-    setState("저장 중…");
+    const prev = v;
+    setV(next); setState("저장 중…");
+    // 화면에는 바로 오늘 날짜 표시 (저장 결과로 다시 맞춤)
+    setDates((d) => ({
+      retainer: next.retainer ? d.retainer || kstToday() : null,
+      reshoot: next.reshoot ? d.reshoot || kstToday() : null,
+      bad: next.bad ? d.bad || kstToday() : null,
+    }));
     try {
-      const res = await api({ op: "review_set", video_id: r.video_id, product_id: r.product_id,
-        retainer: next.retainer, reshoot: next.reshoot, bad: next.bad, note: next.note, reviewer });
-      setState(res.created ? "저장 · 리테이너 후보 등록" : "저장됨");
+      const res = await api({ op: "review_set", video_id: r.video_id, product_id: r.product_id, ...next, reviewer });
+      if ("retainer_at" in res) setDates({ retainer: res.retainer_at, reshoot: res.reshoot_at, bad: res.bad_at });
+      setState(res.created ? "저장 · 리테이너 등록" : "저장됨");
       onSaved && onSaved(r.video_id, { ...next, reviewer, created: res.created });
       return true;
     } catch (e) {
-      setState("오류: " + e.message);
+      setV(prev); setState("오류: " + e.message);
       return false;
     }
   }
@@ -40,39 +59,18 @@ function Row({ r, reviewer, onSaved }) {
       </td>
       <td>
         {r.username ? <a href={`https://www.tiktok.com/@${r.username}`} target="_blank" rel="noreferrer">@{r.username}</a> : "-"}
-        {r.retainer_stage && <div><span className="badge warn">리테이너 {STAGE_LABEL[r.retainer_stage] || r.retainer_stage}</span></div>}
+        {r.retainer_stage && <div><span className="badge accent">리테이너 {STAGE_LABEL[r.retainer_stage] || r.retainer_stage}</span></div>}
         {!r.retainer_stage && r.retainer_existing ? <div><span className="badge warn">기존 협업</span></div> : null}
       </td>
       <td className="num">{(r.post_time || "").slice(5, 16)}</td>
       <td className="num">{int(r.views)}</td>
       <td className="num">{usd(r.gmv)}</td>
+      <td><Check label="리테이너 후보" checked={v.retainer} date={dates.retainer} onToggle={(c) => save({ ...v, retainer: c })} /></td>
+      <td><Check label="재촬영 유도" checked={v.reshoot} date={dates.reshoot} onToggle={(c) => save({ ...v, reshoot: c })} /></td>
+      <td><Check label="BAD" tone="bad" checked={v.bad} date={dates.bad} onToggle={(c) => save({ ...v, bad: c })} /></td>
       <td>
-        <label className="chk">
-          <input type="checkbox" checked={retainer} onChange={async (e) => {
-            const v = e.target.checked; setRetainer(v);
-            if (!(await save({ retainer: v, reshoot, bad, note }))) setRetainer(!v);
-          }} /> 리테이너 후보
-        </label>
-      </td>
-      <td>
-        <label className="chk">
-          <input type="checkbox" checked={reshoot} onChange={async (e) => {
-            const v = e.target.checked; setReshoot(v);
-            if (!(await save({ retainer, reshoot: v, bad, note }))) setReshoot(!v);
-          }} /> 재촬영 유도
-        </label>
-      </td>
-      <td>
-        <label className="chk bad">
-          <input type="checkbox" checked={bad} onChange={async (e) => {
-            const v = e.target.checked; setBad(v);
-            if (!(await save({ retainer, reshoot, bad: v, note }))) setBad(!v);
-          }} /> BAD
-        </label>
-      </td>
-      <td>
-        <input className="note-input" value={note} placeholder="메모 / note" onChange={(e) => setNote(e.target.value)}
-          onBlur={() => note !== (r.note || "") && save({ retainer, reshoot, bad, note })} />
+        <input className="note-input" value={v.note} placeholder="메모 / note" onChange={(e) => setV({ ...v, note: e.target.value })}
+          onBlur={() => v.note !== (r.note || "") && save(v)} />
       </td>
       <td className="muted small status">{state || (r.reviewer ? `✓ ${r.reviewer}` : "")}</td>
     </tr>
@@ -140,7 +138,7 @@ export default function Review() {
           <h1>일일 검수 <span className="muted">Daily review</span></h1>
           <p className="muted">게시일(post date) 기준으로 올라온 영상을 제품(PID)별로 보여줍니다. 체크하면 바로 저장됩니다.</p>
         </div>
-        <label className="row">검수자 / Reviewer
+        <label className="reviewer-box">검수자 / Reviewer
           <input value={reviewer} placeholder="이름 / name" style={{ minWidth: 120 }}
             onChange={(e) => { setReviewer(e.target.value); setReviewerName(e.target.value); }} />
         </label>
@@ -169,7 +167,7 @@ export default function Review() {
           </select>
         </label>
         <label className="chk"><input type="checkbox" checked={onlyTodo} onChange={(e) => setOnlyTodo(e.target.checked)} /> 미검수만</label>
-        <span className="muted">영상 {int(videoCount)}개 · 검수 {int(doneCount)}개</span>
+        <span className="muted count">영상 {int(videoCount)}개 · 검수 {int(doneCount)}개</span>
       </section>
 
       <section className="card">

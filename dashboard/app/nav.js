@@ -2,30 +2,59 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const LINKS = [
-  { href: "/review", label: "일일 검수", en: "Daily review" },
-  { href: "/retainers", label: "리테이너", en: "Retainers" },
-  { href: "/reshoot", label: "재촬영·BAD", en: "Reshoot / BAD" },
-  { href: "/", label: "성과", en: "Performance" },
+const I = {
+  review: <path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />,
+  retainer: <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6" />,
+  reshoot: <path d="M23 7l-7 5 7 5V7zM14 5H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />,
+  bad: <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01" />,
+  perf: <path d="M18 20V10M12 20V4M6 20v-6" />,
+};
+const Icon = ({ k }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{I[k]}</svg>
+);
+
+export const LINKS = [
+  { href: "/review", label: "일일 검수", en: "Review", icon: "review", group: "검수" },
+  { href: "/retainers", label: "리테이너", en: "Retainer", icon: "retainer", group: "검수" },
+  { href: "/reshoot", label: "재촬영", en: "Reshoot", icon: "reshoot", group: "검수" },
+  { href: "/bad", label: "BAD", en: "Bad", icon: "bad", group: "검수" },
+  { href: "/", label: "영상 성과", en: "Videos", icon: "perf", group: "성과" },
 ];
 
-export default function Nav() {
+export default function Shell({ children }) {
   const path = usePathname();
-  if (path === "/login") return null;
+  if (path === "/login") return children;
+  const cur = LINKS.find((l) => l.href === path);
   async function logout() {
     await fetch("/api/logout", { method: "POST" });
     window.location.href = "/login";
   }
+  let lastGroup = "";
   return (
-    <nav className="nav">
-      <b className="brand">d'Alba US · TikTok</b>
-      {LINKS.map((l) => (
-        <Link key={l.href} href={l.href} className={path === l.href ? "on" : ""}>
-          {l.label} <span className="en">{l.en}</span>
-        </Link>
-      ))}
-      <span className="grow" />
-      <button className="ghost" onClick={logout}>로그아웃</button>
-    </nav>
+    <div className="shell">
+      <aside className="side">
+        <div className="brand"><span className="dot">d</span> d'Alba Content</div>
+        {LINKS.map((l) => {
+          const head = l.group !== lastGroup ? <div className="section">{l.group}</div> : null;
+          lastGroup = l.group;
+          return (
+            <div key={l.href}>
+              {head}
+              <Link href={l.href} className={path === l.href ? "on" : ""}>
+                <Icon k={l.icon} /> {l.label} <span className="en">{l.en}</span>
+              </Link>
+            </div>
+          );
+        })}
+        <div className="foot">
+          <div className="store">d'Alba US Store<small>TikTok Shop · LA 기준</small></div>
+          <button className="ghost" style={{ width: "100%", marginTop: 8 }} onClick={logout}>로그아웃</button>
+        </div>
+      </aside>
+      <div className="main">
+        <div className="topbar">Dashboard <span>›</span> <b>{cur ? cur.label : ""}</b></div>
+        {children}
+      </div>
+    </div>
   );
 }

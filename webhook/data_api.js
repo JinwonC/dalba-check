@@ -64,7 +64,12 @@ const MIGRATIONS = [
   ["reshoot_status", "ALTER TABLE reviews ADD COLUMN reshoot_status TEXT"],
   ["reshoot_on", "ALTER TABLE reviews ADD COLUMN reshoot_on TEXT"],
   ["product_id", "ALTER TABLE reviews ADD COLUMN product_id TEXT"],
+  // 체크한 날짜 (한국시간 YYYY-MM-DD). 체크를 풀면 비움
+  ["retainer_at", "ALTER TABLE reviews ADD COLUMN retainer_at TEXT"],
+  ["reshoot_at", "ALTER TABLE reviews ADD COLUMN reshoot_at TEXT"],
+  ["bad_at", "ALTER TABLE reviews ADD COLUMN bad_at TEXT"],
 ];
+const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 let ready = false;
 let reviewCols = new Set();
@@ -186,11 +191,20 @@ async function reviewSet(db, body) {
   if (!vid) return json({ error: "no_video" }, 400);
   const now = Math.floor(Date.now() / 1000);
   const retainer = body.retainer ? 1 : 0, reshoot = body.reshoot ? 1 : 0, bad = body.bad ? 1 : 0;
-  await db.prepare(`INSERT INTO reviews (video_id, retainer, reshoot, bad, note, reviewer, product_id, updated_at)
-      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET retainer=excluded.retainer,
+  const day = kstToday();
+  const at = (f) => (f ? day : null);
+  // 이미 체크돼 있던 항목은 처음 체크한 날짜를 유지
+  const saved = await db.prepare(`INSERT INTO reviews (video_id, retainer, reshoot, bad, note, reviewer, product_id, updated_at,
+        retainer_at, reshoot_at, bad_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET retainer=excluded.retainer,
       reshoot=excluded.reshoot, bad=excluded.bad, note=excluded.note, reviewer=excluded.reviewer,
-      product_id=COALESCE(excluded.product_id, reviews.product_id), updated_at=excluded.updated_at`)
-    .bind(vid, retainer, reshoot, bad, clip(body.note), clip(body.reviewer, 60), clip(body.product_id, 40), now).run();
+      product_id=COALESCE(excluded.product_id, reviews.product_id), updated_at=excluded.updated_at,
+      retainer_at = CASE WHEN excluded.retainer = 1 THEN COALESCE(reviews.retainer_at, excluded.retainer_at) END,
+      reshoot_at = CASE WHEN excluded.reshoot = 1 THEN COALESCE(reviews.reshoot_at, excluded.reshoot_at) END,
+      bad_at = CASE WHEN excluded.bad = 1 THEN COALESCE(reviews.bad_at, excluded.bad_at) END
+      RETURNING retainer_at, reshoot_at, bad_at`)
+    .bind(vid, retainer, reshoot, bad, clip(body.note), clip(body.reviewer, 60), clip(body.product_id, 40), now,
+      at(retainer), at(reshoot), at(bad)).first();
   let created = null;
   if (retainer) {
     const v = await db.prepare("SELECT username FROM videos WHERE video_id = ?").bind(vid).first();
@@ -206,7 +220,7 @@ async function reviewSet(db, body) {
       }
     }
   }
-  return json({ ok: true, created });
+  return json({ ok: true, created, ...(saved || {}) });
 }
 
 async function retainerSave(db, body) {
@@ -353,7 +367,7 @@ async function query(env, body) {
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = v.video_id) AS gmv,
         (SELECT SUM(views) FROM video_daily d WHERE d.video_id = v.video_id) AS views,
         (SELECT SUM(sku_orders) FROM video_daily d WHERE d.video_id = v.video_id) AS sku_orders,
-        rv.retainer, rv.reshoot, ${reviewCols.has("bad") ? "rv.bad" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
+        rv.retainer, rv.reshoot, ${hasAll() ? "rv.bad, rv.retainer_at, rv.reshoot_at, rv.bad_at" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
         (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
            ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
         (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing

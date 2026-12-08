@@ -40,6 +40,7 @@ function Card({ r, onSaved }) {
           </div>
         )}
         {r.product_name && <div className="muted small">{r.product_name}</div>}
+        {r.created_at && <div><span className="badge accent">후보 체크 {new Date((r.created_at + 9 * 3600) * 1000).toISOString().slice(0, 10)}</span></div>}
       </td>
       <td className="num small">{r.views != null ? <>{int(r.views)} 조회<br />{usd(r.gmv)}</> : "-"}</td>
       <td>
