@@ -158,3 +158,34 @@ td.pick input { width: 16px; height: 16px; accent-color: var(--accent); cursor: 
 .watch-meta { display: flex; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; }
 .stages { min-width: 300px; }
 .stages button { white-space: nowrap; }
+
+/* TikTok 플레이어 */
+.player-wrap { display: flex; flex-direction: column; gap: 6px; }
+.player { position: relative; width: 100%; aspect-ratio: 9 / 16; background: #111; border-radius: 10px; overflow: hidden; }
+.player iframe { width: 100%; height: 100%; border: 0; display: block; }
+.player-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 20px; text-align: center; color: #fff; background: #1b1b22; }
+.player-msg .muted { color: #b9b9c6; }
+.player-alt { color: var(--text-muted); }
+a.btn { display: inline-block; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.watch-item .player-wrap { gap: 4px; }
+
+/* 영상 팝업 */
+.modal-bg { position: fixed; inset: 0; z-index: 100; background: rgba(15, 12, 35, .55); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.modal { background: #fff; border-radius: 14px; display: flex; gap: 22px; padding: 18px; max-height: calc(100vh - 48px);
+  width: min(900px, 100%); box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+.modal-player { flex: 0 0 auto; height: calc(100vh - 84px); max-height: 760px; aspect-ratio: 9 / 16.8; }
+.modal-player .player-wrap { height: 100%; }
+.modal-player .player { flex: 1; aspect-ratio: auto; }
+.modal-side { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.modal-top { display: flex; justify-content: space-between; align-items: center; }
+.modal-title { margin: 0; font-size: 16px; line-height: 1.4; word-break: break-word; }
+.modal-info { display: grid; grid-template-columns: 80px 1fr; gap: 8px 12px; margin: 0; font-size: 14px; }
+.modal-info dt { color: var(--text-muted); }
+.modal-info dd { margin: 0; font-variant-numeric: tabular-nums; }
+.modal-checks { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--accent-softer); border-radius: 10px; }
+.note-input.wide { width: 100%; }
+.modal-nav { display: flex; gap: 8px; margin-top: auto; }
+.modal-nav button { flex: 1; }
+@media (max-width: 760px) { .modal { flex-direction: column; overflow-y: auto; } .modal-player { height: 60vh; align-self: center; } }
