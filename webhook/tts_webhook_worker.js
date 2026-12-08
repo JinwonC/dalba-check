@@ -254,12 +254,15 @@ async function buildCsText(env, evt) {
 
 // ───────── FBT 입고 (Inbound FBT order status change) ─────────
 // 페이로드의 inbound_order_id로 입고 주문 상세를 조회해 계획/입고 수량을 붙인다. D1(DATA)에도 기록.
+const num = (v) => Number(v || 0);
 const FBT_ST_KO = {
   CREATED: "생성", SHIPPED: "발송", IN_TRANSIT: "운송 중", ARRIVED: "창고 도착", RECEIVING: "입고 중",
   PARTIALLY_RECEIVED: "일부 입고", RECEIVED: "입고 완료", COMPLETED: "입고 완료", CANCELLED: "취소",
-  CANCELED: "취소", CLOSED: "종료",
+  CANCELED: "취소", CLOSED: "종료", WORKING: "작성 중", READY_TO_SHIP: "발송 준비",
+  TO_BE_RECEIVED: "입고 대기 (창고 도착 전)",
 };
-const num = (v) => Number(v || 0);
+const toMs = (v) => (num(v) < 1e12 ? num(v) * 1000 : num(v));
+const laDay = (v) => new Date(toMs(v) - 8 * 3600e3).toISOString().slice(0, 10);
 const fmtN = (v) => num(v).toLocaleString("en-US");
 
 async function fbtInboundDetail(env, id) {
@@ -272,7 +275,7 @@ async function logFbt(env, evt, io) {
   if (!env.DATA) return;
   const d = evt.data || {};
   const now = Math.floor(Date.now() / 1000);
-  const day = new Date((num(evt.timestamp) || now) * 1000 - 8 * 3600e3).toISOString().slice(0, 10);
+  const day = laDay(num(evt.timestamp) || now);
   const st = [env.DATA.prepare(`INSERT OR IGNORE INTO api_rows (dataset, key, date, data, first_seen, updated_at)
       VALUES ('fbt_inbound_events', ?, ?, ?, ?, ?)`)
     .bind(String(evt.tts_notification_id || `${d.inbound_order_id}|${evt.timestamp}`), day, JSON.stringify(evt), now, now)];
@@ -280,7 +283,7 @@ async function logFbt(env, evt, io) {
     st.push(env.DATA.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
         VALUES ('fbt_inbound_orders', ?, ?, ?, ?, ?)
         ON CONFLICT(dataset, key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
-      .bind(String(io.id), new Date(num(io.create_time) * 1000 - 8 * 3600e3).toISOString().slice(0, 10),
+      .bind(String(io.id), laDay(io.create_time),
         JSON.stringify(io), now, now));
   }
   await env.DATA.batch(st);
@@ -293,7 +296,7 @@ async function buildFbtText(env, evt, verified) {
   try { io = await fbtInboundDetail(env, id); } catch (e) { console.log("fbt err", e.message); }
   try { await logFbt(env, evt, io); } catch (e) { console.log("fbt log err", e.message); }
   const rawSt = d.inbound_order_status || d.status || d.order_status ||
-    (io && ((io.order_operation_logs || []).slice(-1)[0] || {}).order_status) || "";
+    (io && ([...(io.order_operation_logs || [])].sort((a, b) => num(b.operate_time) - num(a.operate_time))[0] || {}).order_status) || "";
   const lines = [`*📦 [TikTok Shop US] FBT 입고 — ${FBT_ST_KO[rawSt] || rawSt || "상태 변경"}*`];
   if (!io) {
     for (const [k, v] of Object.entries(d)) {
