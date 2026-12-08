@@ -319,6 +319,16 @@ async function query(env, body) {
 }
 
 export async function handleData(request, env, path) {
+  try {
+    return await handleDataInner(request, env, path);
+  } catch (e) {
+    // D1 오류(한도 초과 등)를 HTML 오류 페이지 대신 원인과 함께 돌려준다
+    console.log("data err", path, e && e.message);
+    return json({ error: "server_error", detail: String((e && e.message) || e).slice(0, 300) }, 500);
+  }
+}
+
+async function handleDataInner(request, env, path) {
   if (!env.DATA) return json({ error: "no_data_db" }, 500);
   if (!env.TTS_APP_SECRET) return json({ error: "no_secret" }, 500);
   const raw = await request.text();
