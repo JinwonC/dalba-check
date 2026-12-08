@@ -1,5 +1,6 @@
 // 유가(PAID) 영상 표시 — 시트 '유/무가 성과 트래킹 (GMV)' D열 기준, 비용은 C열
-export const costText = (c) => (c ? `$${Number(c).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "");
+import { marketInfo } from "../lib/markets";
+export const costText = (c) => (c ? `${marketInfo().cur}${Number(c).toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "");
 // 유/무가 필터: "" 전체, "paid" 유가만, "free" 무가만
 export const matchPaid = (f, r) => !f || (f === "paid" ? !!r.paid : !r.paid);
 export function PaidFilter({ value, onChange, paidLabel = "유가만", freeLabel = "무가만" }) {

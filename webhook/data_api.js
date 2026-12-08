@@ -7,8 +7,18 @@
  *                         헤더 x-dash-key = HMAC-SHA256(app_secret, "dashboard-read-v1")
  *                         → Vercel에는 앱 시크릿이 아니라 이 파생 키만 둔다. 시크릿을 바꾸면 키도 다시 계산.
  *
- * 저장 단위: 영상 × 일자(LA). 사이트에서 어떤 기간이든 합산해서 보여준다.
+ * 저장 단위: 영상 × 일자(마켓 현지 날짜). 사이트에서 어떤 기간이든 합산해서 보여준다.
+ *
+ * 마켓(국가): 요청 body.market 으로 고른다 (없으면 US). 마켓마다 D1 DB가 따로 있고 구조는 같다.
+ *   새 국가 추가 = wrangler.jsonc 에 D1 바인딩 추가 + 아래 MARKETS 에 한 줄.
  */
+
+// 마켓 코드 → D1 바인딩 이름
+const MARKETS = { US: "DATA", UK: "DATA_UK", DE: "DATA_DE" };
+function marketOf(body) {
+  const m = String((body && body.market) || "US").toUpperCase();
+  return MARKETS[m] ? m : null;
+}
 
 const enc = new TextEncoder();
 
@@ -75,22 +85,24 @@ const MIGRATIONS = [
 ];
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
-let ready = false;
-let reviewCols = new Set();
-const hasAll = () => MIGRATIONS.every(([c]) => reviewCols.has(c));
-async function ensureSchema(env) {
-  if (ready) return;
-  await env.DATA.batch(SCHEMA.map((s) => env.DATA.prepare(s)));
+// 마켓(DB)별 스키마 준비 상태
+const state = {};
+const hasAll = (cols) => MIGRATIONS.every(([c]) => cols.has(c));
+async function ensureSchema(db, market) {
+  const st = state[market] || (state[market] = { ready: false, cols: new Set() });
+  if (st.ready) return st.cols;
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
   // 나중에 추가한 열: 없는 것만 추가. 실패하면(무료 한도 초과 등) ready로 두지 않고 다음 요청에서 다시 시도
-  const cols = new Set(((await env.DATA.prepare("PRAGMA table_info(reviews)").all()).results || []).map((c) => c.name));
+  const cols = new Set(((await db.prepare("PRAGMA table_info(reviews)").all()).results || []).map((c) => c.name));
   let ok = true;
   for (const [col, sql] of MIGRATIONS) {
     if (cols.has(col)) continue;
-    try { await env.DATA.prepare(sql).run(); cols.add(col); }
+    try { await db.prepare(sql).run(); cols.add(col); }
     catch (e) { ok = false; console.log("migration fail", col, e.message); }
   }
-  reviewCols = cols;
-  ready = ok;
+  st.cols = cols;
+  st.ready = ok;
+  return cols;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,10 +111,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // body: { date, reset, final, total, videos: [{id,title,username,post_time,gmv,views,sku_orders,units_sold,ctr,products:[{id,name}]}] }
 //  reset=true  : 그 날짜 기존 행을 먼저 지움 (하루치를 다 받은 뒤 첫 배치에만)
 //  final=true  : 마지막 배치 → sync_log에 완료 기록
-async function ingestPaid(env, body) {
+async function ingestPaid(db, body) {
   const rows = Array.isArray(body.videos) ? body.videos.filter((v) => v && /^\d{15,20}$/.test(String(v.id))) : [];
   if (!rows.length) return json({ ok: true, written: 0 });
-  const r = await env.DATA.prepare(`INSERT INTO paid_videos (video_id, paid, cost, handle, owner, product, posted_on, round, content_type, updated_at)
+  const r = await db.prepare(`INSERT INTO paid_videos (video_id, paid, cost, handle, owner, product, posted_on, round, content_type, updated_at)
     SELECT json_extract(value,'$.id'), CASE WHEN json_extract(value,'$.paid') THEN 1 ELSE 0 END, json_extract(value,'$.cost'),
       json_extract(value,'$.handle'), json_extract(value,'$.owner'), json_extract(value,'$.product'),
       json_extract(value,'$.posted_on'), json_extract(value,'$.round'), json_extract(value,'$.content_type'), ?2
@@ -117,8 +129,8 @@ async function ingestPaid(env, body) {
   return json({ ok: true, written: r.meta?.changes ?? 0 });
 }
 
-async function ingest(env, body) {
-  if (body.kind === "paid") return ingestPaid(env, body);
+async function ingest(db, body) {
+  if (body.kind === "paid") return ingestPaid(db, body);
   const date = String(body.date || "");
   if (!DATE_RE.test(date)) return json({ error: "bad_date" }, 400);
   const videos = Array.isArray(body.videos) ? body.videos : [];
@@ -136,7 +148,7 @@ async function ingest(env, body) {
   const st = [];
   // 무료 플랜 쓰기 한도(하루 10만 행) 때문에 값이 바뀐 행만 쓴다 (지우고 다시 넣지 않음)
   if (videos.length) {
-    st.push(env.DATA.prepare(`INSERT INTO video_daily
+    st.push(db.prepare(`INSERT INTO video_daily
         (date, video_id, gmv, views, sku_orders, units_sold, ctr)
       SELECT ?1, json_extract(value,'$.id'), json_extract(value,'$.gmv'), json_extract(value,'$.views'),
              json_extract(value,'$.sku_orders'), json_extract(value,'$.units_sold'), json_extract(value,'$.ctr')
@@ -146,7 +158,7 @@ async function ingest(env, body) {
       WHERE video_daily.gmv IS NOT excluded.gmv OR video_daily.views IS NOT excluded.views
         OR video_daily.sku_orders IS NOT excluded.sku_orders OR video_daily.units_sold IS NOT excluded.units_sold
         OR video_daily.ctr IS NOT excluded.ctr`).bind(date, vj));
-    st.push(env.DATA.prepare(`INSERT INTO videos (video_id, title, username, post_time, updated_at)
+    st.push(db.prepare(`INSERT INTO videos (video_id, title, username, post_time, updated_at)
       SELECT json_extract(value,'$.id'), json_extract(value,'$.title'), json_extract(value,'$.username'),
              json_extract(value,'$.post_time'), ?2
       FROM json_each(?1) WHERE true
@@ -160,21 +172,21 @@ async function ingest(env, body) {
         OR (excluded.post_time <> '' AND excluded.post_time IS NOT videos.post_time)`).bind(vj, now));
   }
   if (vp.length) {
-    st.push(env.DATA.prepare(`INSERT OR IGNORE INTO video_products (video_id, product_id)
+    st.push(db.prepare(`INSERT OR IGNORE INTO video_products (video_id, product_id)
       SELECT json_extract(value,'$.v'), json_extract(value,'$.p') FROM json_each(?1)`)
       .bind(JSON.stringify(vp)));
   }
   if (prods.size) {
-    st.push(env.DATA.prepare(`INSERT INTO products (product_id, name)
+    st.push(db.prepare(`INSERT INTO products (product_id, name)
       SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(?1) WHERE true
       ON CONFLICT(product_id) DO UPDATE SET name = excluded.name WHERE products.name IS NOT excluded.name`)
       .bind(JSON.stringify([...prods.entries()])));
   }
   if (body.final) {
-    st.push(env.DATA.prepare("INSERT OR REPLACE INTO sync_log (date, videos, synced_at) VALUES (?,?,?)")
+    st.push(db.prepare("INSERT OR REPLACE INTO sync_log (date, videos, synced_at) VALUES (?,?,?)")
       .bind(date, Number(body.total || 0), now));
   }
-  if (st.length) await env.DATA.batch(st);
+  if (st.length) await db.batch(st);
   return json({ ok: true, date, videos: videos.length });
 }
 
@@ -208,8 +220,8 @@ function nextDay(s) {
 const clip = (v, n = 1000) => (v == null ? null : String(v).slice(0, n));
 
 // 검수 저장. 리테이너 후보로 체크하면, 그 크리에이터에게 진행 중인 리테이너가 없을 때 'candidate'로 자동 등록
-async function reviewSet(db, body) {
-  if (!hasAll()) return json({ error: "d1_limit", detail: "migration pending" }, 503);
+async function reviewSet(db, body, cols) {
+  if (!hasAll(cols)) return json({ error: "d1_limit", detail: "migration pending" }, 503);
   const vid = String(body.video_id || "");
   if (!vid) return json({ error: "no_video" }, 400);
   const now = Math.floor(Date.now() / 1000);
@@ -264,8 +276,7 @@ async function retainerSave(db, body) {
   return json({ ok: true, id: r.meta?.last_row_id });
 }
 
-async function query(env, body) {
-  const db = env.DATA;
+async function query(db, body, cols) {
   const op = String(body.op || "");
   if (op === "meta") {
     const r = await db.prepare(`SELECT MIN(date) AS first, MAX(date) AS last, COUNT(*) AS days,
@@ -279,7 +290,7 @@ async function query(env, body) {
         GROUP BY p.product_id ORDER BY videos DESC LIMIT 500`).all();
     return json({ rows: r.results || [] });
   }
-  if (op === "review_set") return reviewSet(db, body);
+  if (op === "review_set") return reviewSet(db, body, cols);
   if (op === "retainers") {
     const r = await db.prepare(`SELECT t.*, v.title AS video_title, p.name AS product_name,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = t.video_id) AS gmv,
@@ -290,7 +301,7 @@ async function query(env, body) {
     return json({ rows: r.results || [], stages: STAGES });
   }
   if (op === "retainer_save") return retainerSave(db, body);
-  if ((op === "flagged" || op === "reshoot_save") && !hasAll()) {
+  if ((op === "flagged" || op === "reshoot_save") && !hasAll(cols)) {
     return op === "flagged" ? json({ rows: [] }) : json({ error: "d1_limit", detail: "migration pending" }, 503);
   }
   if (op === "flagged") {
@@ -316,7 +327,7 @@ async function query(env, body) {
   }
   // 크리에이터 평가: 체크(리테이너/재촬영/BAD)나 메모가 있는 검수 기록 전부. 화면에서 크리에이터별로 합산
   if (op === "creator_eval") {
-    if (!hasAll()) return json({ rows: [], retainers: [] });
+    if (!hasAll(cols)) return json({ rows: [], retainers: [] });
     const r = await db.prepare(`SELECT rv.video_id, v.username, v.title, v.post_time, rv.product_id, p.name AS product_name,
         rv.retainer, rv.reshoot, rv.bad, rv.note, rv.reviewer, rv.updated_at, rv.retainer_at, rv.reshoot_at, rv.bad_at,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = rv.video_id) AS gmv,
@@ -408,7 +419,7 @@ async function query(env, body) {
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = v.video_id) AS gmv,
         (SELECT SUM(views) FROM video_daily d WHERE d.video_id = v.video_id) AS views,
         (SELECT SUM(sku_orders) FROM video_daily d WHERE d.video_id = v.video_id) AS sku_orders,
-        rv.retainer, rv.reshoot, ${hasAll() ? "rv.bad, rv.retainer_at, rv.reshoot_at, rv.bad_at" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
+        rv.retainer, rv.reshoot, ${hasAll(cols) ? "rv.bad, rv.retainer_at, rv.reshoot_at, rv.bad_at" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
         (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
            ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
         (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing,
@@ -442,21 +453,32 @@ async function handleDataInner(request, env, path) {
   if (!env.DATA) return json({ error: "no_data_db" }, 500);
   if (!env.TTS_APP_SECRET) return json({ error: "no_secret" }, 500);
   const raw = await request.text();
+  // 서명·키 확인 뒤에 마켓 DB를 고른다
+  const pick = (body) => {
+    const market = marketOf(body);
+    const db = market && env[MARKETS[market]];
+    return db ? { market, db } : null;
+  };
+  const noMarket = () => json({ error: "market_not_ready", detail: "이 마켓의 데이터 저장소가 아직 연결되지 않았습니다" }, 404);
   if (path === "/data/ingest") {
     const sig = (request.headers.get("x-report-sign") || "").trim().toLowerCase();
     const expected = await hmacHex(env.TTS_APP_SECRET, (env.TTS_APP_KEY || "") + raw);
     if (!safeEqual(expected, sig)) return new Response("invalid signature", { status: 401 });
-    await ensureSchema(env);
-    return ingest(env, JSON.parse(raw || "{}"));
+    const body = JSON.parse(raw || "{}");
+    const m = pick(body);
+    if (!m) return noMarket();
+    await ensureSchema(m.db, m.market);
+    return ingest(m.db, body);
   }
   if (path === "/data/query") {
     const key = (request.headers.get("x-dash-key") || "").trim().toLowerCase();
     const expected = await hmacHex(env.TTS_APP_SECRET, "dashboard-read-v1");
     if (!safeEqual(expected, key)) return new Response("unauthorized", { status: 401 });
-    await ensureSchema(env);
     let body;
     try { body = JSON.parse(raw || "{}"); } catch { return json({ error: "bad_json" }, 400); }
-    return query(env, body);
+    const m = pick(body);
+    if (!m) return noMarket();
+    return query(m.db, body, await ensureSchema(m.db, m.market));
   }
   return json({ error: "unknown" }, 404);
 }
