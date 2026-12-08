@@ -145,3 +145,14 @@ td.status { min-width: 90px; }
 .wrap > * { min-width: 0; }
 .vtitle { min-width: 180px; }
 .filters { row-gap: 10px; }
+
+/* 여러 영상 한 번에 보기 */
+th.pick, td.pick { width: 44px; text-align: center; }
+td.pick input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.pickbar { position: sticky; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 12px; width: fit-content;
+  margin: 12px auto 0; padding: 10px 14px; background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(20, 16, 60, .14); }
+.watch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.watch-item { padding: 8px; margin: 0; }
+.watch-item iframe { width: 100%; aspect-ratio: 9 / 16; border: 0; border-radius: 8px; background: #000; display: block; }
+.watch-meta { display: flex; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; }

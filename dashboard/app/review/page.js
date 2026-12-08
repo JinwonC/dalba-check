@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl, addDays, getReviewer, setReviewerName } from "../../lib/client";
+import { usePick, PickBox, PickBar } from "../multiopen";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -22,7 +23,7 @@ function Check({ label, checked, date, tone, onToggle }) {
 const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 // 한 행 = 영상 하나 (제품 그룹 안). 체크하면 바로 저장되고 체크한 날짜가 표시됨
-function Row({ r, reviewer, onSaved }) {
+function Row({ r, reviewer, onSaved, pick }) {
   const [v, setV] = useState({ retainer: !!r.retainer, reshoot: !!r.reshoot, bad: !!r.bad, note: r.note || "" });
   const [dates, setDates] = useState({ retainer: r.retainer_at, reshoot: r.reshoot_at, bad: r.bad_at });
   const [state, setState] = useState("");
@@ -52,6 +53,7 @@ function Row({ r, reviewer, onSaved }) {
   const reviewed = r.reviewer || state.startsWith("저장");
   return (
     <tr className={reviewed ? "done" : ""}>
+      <PickBox r={r} pick={pick} />
       <td>
         <a href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" className="vtitle" title={r.title}>
           {r.title || r.video_id}
@@ -87,6 +89,7 @@ export default function Review() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [reviewer, setReviewer] = useState("");
+  const pick = usePick();
 
   useEffect(() => {
     setReviewer(getReviewer());
@@ -180,19 +183,20 @@ export default function Review() {
               <table>
                 <thead>
                   <tr>
-                    <th>영상</th><th>크리에이터</th><th className="num">게시</th><th className="num">조회수</th>
+                    <th className="pick" title="여러 개 선택해서 한 번에 보기">보기</th><th>영상</th><th>크리에이터</th><th className="num">게시</th><th className="num">조회수</th>
                     <th className="num">GMV</th><th>리테이너 후보</th><th>재촬영 유도</th><th>BAD</th><th>메모</th><th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {g.rows.map((r) => <Row key={r.video_id + (r.product_id || "")} r={r} reviewer={reviewer} onSaved={markSaved} />)}
+                  {g.rows.map((r) => <Row key={r.video_id + (r.product_id || "")} r={r} reviewer={reviewer} onSaved={markSaved} pick={pick} />)}
                 </tbody>
               </table>
             </div>
           </div>
         ))}
       </section>
-      <p className="muted small">조회수·GMV는 게시 후 지금까지 누적입니다. 영상 하나에 제품이 여러 개면 각 제품 아래에 모두 나옵니다 (체크는 영상 단위로 공유).</p>
+      <PickBar pick={pick} />
+      <p className="muted small">"보기" 칸을 여러 개(최대 10개) 체크하고 아래 버튼을 누르면 한 창에서 모아 볼 수 있습니다. 조회수·GMV는 게시 후 지금까지 누적입니다. 영상 하나에 제품이 여러 개면 각 제품 아래에 모두 나옵니다 (체크는 영상 단위로 공유).</p>
     </main>
   );
 }

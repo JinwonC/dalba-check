@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl } from "../lib/client";
+import { usePick, PickBox, PickBar } from "./multiopen";
 
 // 재촬영 진행: 요청 전 → 요청함 → 재촬영 완료 (+ 안 함)
 const STATUS = [
@@ -11,7 +12,7 @@ const STATUS = [
 ];
 const today = () => new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10);
 
-function ReshootRow({ r, onSaved }) {
+function ReshootRow({ r, onSaved, pick }) {
   const [st, setSt] = useState(r.reshoot_status || "todo");
   const [on, setOn] = useState(r.reshoot_on || "");
   const [msg, setMsg] = useState("");
@@ -25,6 +26,7 @@ function ReshootRow({ r, onSaved }) {
   }
   return (
     <tr>
+      <PickBox r={r} pick={pick} />
       <td>
         <a href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" className="vtitle" title={r.title}>{r.title || r.video_id}</a>
         <div className="muted small">{(r.post_time || "").slice(0, 10)} 게시</div>
@@ -56,6 +58,7 @@ export default function Flagged({ kind }) {
   const [product, setProduct] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
+  const pick = usePick();
 
   useEffect(() => {
     setLoading(true); setErr("");
@@ -126,14 +129,15 @@ export default function Flagged({ kind }) {
             <table>
               <thead>
                 {kind === "reshoot"
-                  ? <tr><th>영상</th><th>크리에이터</th><th>제품</th><th className="num">성과</th><th>체크일</th><th>진행</th><th>요청일</th><th>메모</th><th></th></tr>
-                  : <tr>{BAD_COLS.map((c) => <th key={c} className={c === "성과" ? "num" : ""}>{c}</th>)}</tr>}
+                  ? <tr><th className="pick">보기</th><th>영상</th><th>크리에이터</th><th>제품</th><th className="num">성과</th><th>체크일</th><th>진행</th><th>요청일</th><th>메모</th><th></th></tr>
+                  : <tr><th className="pick">보기</th>{BAD_COLS.map((c) => <th key={c} className={c === "성과" ? "num" : ""}>{c}</th>)}</tr>}
               </thead>
               <tbody>
                 {kind === "reshoot"
-                  ? shown.map((r) => <ReshootRow key={r.video_id} r={r} onSaved={onSaved} />)
+                  ? shown.map((r) => <ReshootRow key={r.video_id} r={r} onSaved={onSaved} pick={pick} />)
                   : shown.map((r) => (
                     <tr key={r.video_id}>
+                      <PickBox r={r} pick={pick} />
                       <td>
                         <a href={tiktokUrl(r.username, r.video_id)} target="_blank" rel="noreferrer" className="vtitle" title={r.title}>{r.title || r.video_id}</a>
                         <div className="muted small">{(r.post_time || "").slice(0, 10)} 게시</div>
@@ -146,12 +150,13 @@ export default function Flagged({ kind }) {
                       <td className="muted small">{r.reviewer || ""}</td>
                     </tr>
                   ))}
-                {!shown.length && <tr><td colSpan={9} className="empty">해당하는 영상이 없습니다</td></tr>}
+                {!shown.length && <tr><td colSpan={10} className="empty">해당하는 영상이 없습니다</td></tr>}
               </tbody>
             </table>
           </div>
         )}
       </section>
+      <PickBar pick={pick} />
     </main>
   );
 }
