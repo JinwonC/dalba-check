@@ -31,12 +31,16 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
   const [mgr, setMgr] = useState("");
   const [prods, setProds] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
-  const [state, setState] = useState<"" | "todo" | "done">("");
+  const [state, setState] = useState<"" | "todo" | "done" | "missing">("");
   const [sort, setSort] = useState<{ col: Col; desc: boolean }>({ col: "d", desc: false });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [pv, setPv] = useState<Preview | null>(null);
   const [groupMap, setGroupMap] = useState<Record<string, string>>({});
   const [busy, start] = useTransition();
+  // Board rows found for each requested creator + month ("handle|YYYY-MM"); "err" when the check failed.
+  const [onBoard, setOnBoard] = useState<Record<string, Similar[] | "err">>({});
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState("");
   const drag = useRef<null | boolean>(null);
   const skip = useRef(false);
   const pvBox = useRef<HTMLDivElement>(null);
@@ -59,6 +63,44 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
+  const pairOf = (u: Upload) => `${u.h}|${u.d.slice(0, 7)}`;
+  /** Looks the requested uploads of the chosen month up on the board itself. */
+  const checkBoard = async (force: boolean) => {
+    const pairs = [...new Set(uploads.filter((u) => requested[u.k] && (!mon || u.d.startsWith(mon))).map(pairOf))].filter((p) => force || !(p in onBoard));
+    if (!pairs.length) return;
+    setChecking(true);
+    const found: Record<string, Similar[] | "err"> = {};
+    for (let i = 0; i < pairs.length; i += MAX_ROWS) {
+      const part = pairs.slice(i, i + MAX_ROWS);
+      const res = await previewRequest(part.map((p) => ({ payee: p.split("|")[0], month: p.split("|")[1] })));
+      part.forEach((p, j) => (found[p] = "error" in res ? "err" : res.similar[j] || []));
+    }
+    setOnBoard((cur) => ({ ...cur, ...found }));
+    setChecking(false);
+  };
+  const reqSig = uploads.filter((u) => requested[u.k] && (!mon || u.d.startsWith(mon))).map((u) => u.k).join(",");
+  useEffect(() => {
+    checkBoard(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reqSig]);
+  const boardState = (u: Upload): "wait" | "err" | "ok" | "moved" | "none" => {
+    const f = onBoard[pairOf(u)];
+    if (f === undefined) return "wait";
+    if (f === "err") return "err";
+    if (!f.length) return "none";
+    return f.some((x) => x.row === requested[u.k].row) ? "ok" : "moved";
+  };
+  /** Clears the mark for every upload that went into the same board row. */
+  const cancel = (u: Upload) => {
+    const r = requested[u.k];
+    const keys = Object.keys(requested).filter((k) => requested[k].row === r.row && requested[k].at === r.at);
+    const st = boardState(u);
+    start(async () => {
+      await unmarkRequested(keys);
+      setNotice(st === "none" ? `@${u.h} 신청 표시를 지웠습니다. 관리보드에는 이 건이 없어 더 할 일이 없습니다.` : `@${u.h} 신청 표시를 지웠습니다. 관리보드 「북미유럽」 탭 ${r.row}행 근처의 해당 줄은 그대로 남아 있으니, 시트에서 직접 지워 주세요.`);
+      router.refresh();
+    });
+  };
   const groupOf = (p: string) => (GROUPS.includes(groupMap[p]) ? groupMap[p] : productGroup(p));
 
   const can = (u: Upload) => u.paid && (u.c || 0) > 0 && !requested[u.k];
@@ -73,7 +115,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
         (!mgr || u.m === mgr) &&
         (!prods.size || prods.has(u.p)) &&
         (!needle || u.h.includes(needle)) &&
-        (!state || (state === "done" ? !!requested[u.k] : u.paid && (u.c || 0) > 0 && !requested[u.k])),
+        (!state || (state === "done" ? !!requested[u.k] : state === "missing" ? !!requested[u.k] && Array.isArray(onBoard[pairOf(u)]) && !(onBoard[pairOf(u)] as Similar[]).length : u.paid && (u.c || 0) > 0 && !requested[u.k])),
     );
     const val = (u: Upload): string | number => (sort.col === "c" ? u.c ?? -1 : sort.col === "paid" ? (u.paid ? 0 : 1) : sort.col === "r" ? Number(u.r) || 0 : u[sort.col]);
     return list.sort((a, b) => {
@@ -82,7 +124,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
       const n = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko");
       return (sort.desc ? -n : n) || a.d.localeCompare(b.d) || a.h.localeCompare(b.h);
     });
-  }, [inMonth, from, to, paid, mgr, prods, q, state, sort, requested]);
+  }, [inMonth, from, to, paid, mgr, prods, q, state, sort, requested, onBoard]);
 
   const picked = uploads.filter((u) => sel.has(u.k) && can(u));
   const selectable = rows.filter(can);
@@ -218,6 +260,7 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
               <option value="">전체</option>
               <option value="todo">신청 전 (유가·비용 있음)</option>
               <option value="done">신청됨</option>
+              <option value="missing">신청됨인데 관리보드에 없음</option>
             </select>
           </label>
         </div>
@@ -229,6 +272,12 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
         </div>
       </div>
 
+      {notice && (
+        <div className="alert alert-warn">
+          {notice}{" "}
+          <button type="button" className="af-link" onClick={() => setNotice("")}>닫기</button>
+        </div>
+      )}
       <div className="table-wrap">
         <table className="table af-table">
           <thead>
@@ -242,6 +291,10 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
                   </button>
                 </th>
               ))}
+              <th>
+                관리보드 확인{" "}
+                <button type="button" className="af-link small" disabled={checking} onClick={() => checkBoard(true)} title="신청됨 건이 관리보드에 실제로 적혀 있는지 다시 확인합니다">{checking ? "확인 중…" : "다시 확인"}</button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -255,7 +308,10 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
                     onMouseDown={(e) => { if (!ok || e.button !== 0) return; e.preventDefault(); skip.current = true; drag.current = !on; toggle(u.k, !on); }}
                   >
                     {requested[u.k] ? (
-                      <span className="pill pill-ok" title={`${requested[u.k].by} · 관리보드 ${requested[u.k].row}행`}>신청됨</span>
+                      <span className="nowrap">
+                        <span className="pill pill-ok" title={`${requested[u.k].by} · 관리보드 ${requested[u.k].row}행`}>신청됨</span>{" "}
+                        <button type="button" className="af-link small" disabled={busy} onMouseDown={(e) => e.stopPropagation()} onClick={() => cancel(u)} title="신청됨 표시를 지웁니다. 관리보드 줄은 지워지지 않습니다.">취소</button>
+                      </span>
                     ) : ok ? (
                       <input type="checkbox" className="af-chk" aria-label={`${u.h} 선택`} checked={on} onChange={(e) => { if (skip.current) return; toggle(u.k, e.target.checked); }} />
                     ) : null}
@@ -267,11 +323,28 @@ export default function UploadsBoard({ uploads, requested, loadedAt }: { uploads
                   <td><span className={`pill ${u.paid ? "pill-warn" : "pill-neutral"}`}>{u.paid ? "유가" : "무가"}</span></td>
                   <td>{u.r}</td>
                   <td className="right nowrap">{usd(u.c)}</td>
+                  <td className="nowrap small">
+                    {requested[u.k] &&
+                      (() => {
+                        const st = boardState(u);
+                        const f = onBoard[pairOf(u)];
+                        if (st === "wait") return <span className="muted">확인 중…</span>;
+                        if (st === "err") return <span className="muted">확인 못 함</span>;
+                        if (st === "none") return <span className="pill pill-warn" title={`신청 때는 ${requested[u.k].row}행에 넣었지만, 지금 관리보드에는 이 달에 이 핸들이 적힌 줄이 없습니다.`}>관리보드에 없음</span>;
+                        const list = f as Similar[];
+                        const hit = list.find((x) => x.row === requested[u.k].row) || list[0];
+                        return (
+                          <span className="pill pill-ok" title={list.map((x) => `${x.row}행 · ${x.date} · ${x.name} · ${x.amount} · ${x.note}`).join("\n")}>
+                            ✓ {hit.row}행 · {hit.amount}
+                          </span>
+                        );
+                      })()}
+                  </td>
                 </tr>
               );
             })}
             {!rows.length && (
-              <tr><td colSpan={8} className="muted">{uploads.length ? "조건에 맞는 건이 없습니다." : "불러온 내용이 없습니다."}</td></tr>
+              <tr><td colSpan={9} className="muted">{uploads.length ? "조건에 맞는 건이 없습니다." : "불러온 내용이 없습니다."}</td></tr>
             )}
           </tbody>
         </table>
