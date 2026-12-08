@@ -16,6 +16,8 @@
  *    D1(DB): 고객 CS 메시지 기록 → GitHub Actions 데일리 리포트가 /report/cs-log 로 조회
  */
 
+import { handleData } from "./data_api.js";
+
 const TYPE_NAMES = {
   1: "주문 상태 변경",
   2: "반품·환불·취소 (Reverse)",
@@ -382,6 +384,7 @@ function health(env) {
     verify_mode: env.VERIFY_MODE || "enforce",
     skip_types: env.SKIP_TYPES || "",
     cs_db: !!env.DB,
+    data_db: !!env.DATA,
   };
 }
 
@@ -396,6 +399,7 @@ export default {
     }
     const path = new URL(request.url).pathname;
     if (path.startsWith("/report/")) return handleReport(request, env, path);
+    if (path.startsWith("/data/")) return handleData(request, env, path);
     const raw = await request.text();
     const verified = await verify(env, raw, request.headers.get("Authorization"));
     const mode = (env.VERIFY_MODE || "enforce").toLowerCase();

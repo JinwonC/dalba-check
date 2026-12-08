@@ -20,5 +20,9 @@
     "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE"
   },
   // 고객 CS 메시지 기록용 DB (배포 시 자동 생성)
-  "d1_databases": [ { "binding": "DB", "database_name": "dalba-cs-log" } ]
+  // DATA: TikTok 영상 성과 저장소 (영상×일자) → Vercel 대시보드가 /data/query 로 조회
+  "d1_databases": [
+    { "binding": "DB", "database_name": "dalba-cs-log" },
+    { "binding": "DATA", "database_name": "dalba-tiktok-data" }
+  ]
 }
