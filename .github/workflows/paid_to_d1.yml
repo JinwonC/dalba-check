@@ -1,0 +1,24 @@
+name: 유가 영상 → Cloudflare D1 (수동)
+
+# 웹 대시보드의 유가 표시. 매일은 daily_sync.yml 안에서 돈다. 시트를 고친 뒤 바로 반영하고 싶을 때 수동 실행.
+on:
+  workflow_dispatch:
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 스크립트는 이 브랜치에만 있다
+          ref: claude/bypass-sheets-timeout-8nw21
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests gspread google-auth
+      - name: Write secret files
+        run: |
+          echo '${{ secrets.SERVICE_ACCOUNT_JSON }}' > service_account.json
+          echo '${{ secrets.TOKENS_JSON }}' > tokens.json
+      - run: python paid_to_d1.py
