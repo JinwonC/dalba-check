@@ -359,6 +359,31 @@ async function query(db, body, cols) {
     });
     return json({ rows, next_offset: rows.length === limit ? offset + limit : null });
   }
+  // FBT 입고 지도: 입고 주문(IBR) + 창고 + 재고 변동 중 입고분만 (IBR × 창고 × 상품) 합산. 읽기 전용.
+  if (op === "fbt_map") {
+    const parse = (x) => { try { return JSON.parse(x.data); } catch { return null; } };
+    const [o, w, r] = await db.batch([
+      db.prepare("SELECT data, updated_at FROM api_rows WHERE dataset = 'fbt_inbound_orders' ORDER BY date, key"),
+      db.prepare("SELECT data FROM api_rows WHERE dataset = 'fbt_warehouses' ORDER BY key"),
+      // 키 = create_time|창고|상품|주문ID|수량 → 입고 주문(IBR) 행만 골라 JSON을 푼다
+      db.prepare(`SELECT json_extract(data, '$.order.id') AS ibr, json_extract(data, '$.fbt_warehouse_id') AS wh,
+          json_extract(data, '$.goods.id') AS goods, json_extract(data, '$.inventory_goods_type') AS kind,
+          SUM(json_extract(data, '$.changed_quantity')) AS qty,
+          MIN(json_extract(data, '$.create_time')) AS first_at, MAX(json_extract(data, '$.create_time')) AS last_at
+        FROM api_rows WHERE dataset = 'fbt_inventory_records' AND key LIKE '%|IBR%'
+        GROUP BY 1, 2, 3, 4`),
+    ]);
+    const orders = (o.results || []).map((x) => {
+      const d = parse(x);
+      if (!d) return null;
+      const carriers = d.carriers || [];          // 송장번호 수백 개는 빼고 택배사·개수만
+      return { ...d, carriers: undefined, carrier_names: [...new Set(carriers.map((c) => c.carrier_name).filter(Boolean))],
+        tracking_count: carriers.length, updated_at: x.updated_at };
+    }).filter(Boolean);
+    const sync = await db.prepare("SELECT MAX(synced_at) AS t FROM api_sync WHERE dataset LIKE 'fbt_%'").first();
+    return json({ orders, warehouses: (w.results || []).map(parse).filter(Boolean), receipts: r.results || [],
+      synced_at: (sync && sync.t) || null });
+  }
   if (op === "retainers") {
     const r = await db.prepare(`SELECT t.*, v.title AS video_title, p.name AS product_name,
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = t.video_id) AS gmv,

@@ -405,7 +405,10 @@ async function forward(env, evt, verified) {
   const fbtOnly = String(env.FBT_ONLY_IDS || "").split(",").map((s) => s.trim().replace(/^IBR/i, "")).filter(Boolean);
   const ibr = String((evt.data || {}).inbound_order_id || "").replace(/^IBR/i, "");
   if (ibr && fbtOnly.length && !fbtOnly.includes(ibr)) {
-    try { await logFbt(env, evt, null); } catch (e) { console.log("fbt log err", e.message); }
+    // 슬랙은 안 보내도 입고 상세는 D1에 남긴다 (아직 입고 전인 IBR도 지도에 보이게)
+    let io = null;
+    try { io = await fbtInboundDetail(env, ibr); } catch (e) { console.log("fbt err", e.message); }
+    try { await logFbt(env, evt, io); } catch (e) { console.log("fbt log err", e.message); }
     return "skipped_fbt_not_tracked";
   }
   if (await seen(evt.tts_notification_id)) return "duplicate";

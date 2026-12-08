@@ -49,6 +49,8 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - 조회: `/data/query` `op:"datasets"`(현황), `op:"api_rows"`(dataset, from, to, key_prefix, limit≤5000, offset).
 - 주문은 고객 개인정보(이메일, 메시지, 닉네임, 배송지 주소 등)를 빼고 `recipient_geo`(주/도시)만 남긴다.
 - 매일: main `daily_sync.yml`의 `api_to_d1.py 7` (제휴 주문 35일, 정산·반품·취소 14일 재조회). 수동·백필: main `api_to_d1.yml` (from/to, only/skip).
+- **FBT 입고 주문**: 입고 주문 '목록' API가 없다. `fbt_inbound_orders`는 ① 조회 기간에 재고 변동이 있었던 IBR ② D1에 있는 미완료 IBR(매일 상태 갱신) ③ `fbt_inbound_ids.txt`에 적어 둔 IBR ④ 웹훅으로 들어온 IBR을 받는다. 아직 한 개도 입고되지 않은 새 IBR은 ③·④로만 들어온다.
+- **FBT 입고 지도** (별도 비공개 저장소 `JinwonC/dalba-fbt-map`, Vercel): `/data/query` `op:"fbt_map"` 한 번으로 입고 주문 + 창고 + (IBR × 창고 × 상품) 입고 합계를 받는다. XD 창고로 들어간 IBR도 재고 변동 기록에는 실제로 받은 FC와 IBR 번호가 남아 FC별 배분을 추적할 수 있다.
 - 권한 없는 API(105005 등)는 경고만 남기고 넘어간다 → 새 권한이 토큰에 없으면 앱 재승인 후 `TOKENS_JSON` 갱신 필요.
 
 ## 반드시 지킬 규칙 (모두 실제 사고에서 나온 것)

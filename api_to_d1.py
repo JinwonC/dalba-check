@@ -385,9 +385,47 @@ def ds_fbt_inventory_records(sink, t0, t1, ctx, **_):
     ctx["inbound_ids"] = inbound
 
 
+FBT_DONE = {"RECEIVED", "COMPLETED", "CANCELLED", "CANCELED", "CLOSED"}
+FBT_IDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fbt_inbound_ids.txt")
+
+
+def _fbt_open_ids() -> set:
+    """D1에 이미 있는 입고 주문 중 아직 끝나지 않은 것 (조회 기간 밖이어도 상태를 계속 갱신)."""
+    from tiktok_to_d1 import WORKER
+    key = hmac.new(APP_SECRET.encode(), b"dashboard-read-v1", hashlib.sha256).hexdigest()
+    try:
+        r = requests.post(WORKER + "/data/query", timeout=60, headers={"x-dash-key": key},
+                          json={"op": "api_rows", "dataset": "fbt_inbound_orders", "limit": 5000})
+        rows = r.json().get("rows") or []
+    except Exception as e:
+        print(f"  ⚠️ 기존 입고 주문 조회 실패 (건너뜀): {type(e).__name__}")
+        return set()
+    out = set()
+    for x in rows:
+        logs = sorted((x.get("data") or {}).get("order_operation_logs") or [],
+                      key=lambda l: l.get("operate_time") or 0)
+        if not logs or str(logs[-1].get("order_status")).upper() not in FBT_DONE:
+            out.add(str(x.get("key")).upper().removeprefix("IBR"))
+    return out
+
+
+def _fbt_seed_ids() -> set:
+    """fbt_inbound_ids.txt: 아직 입고 기록이 없는 IBR을 손으로 적어 두는 목록 (한 줄에 하나, # 주석)."""
+    if not os.path.exists(FBT_IDS_FILE):
+        return set()
+    out = set()
+    for line in open(FBT_IDS_FILE, encoding="utf-8"):
+        v = line.split("#")[0].strip().upper().removeprefix("IBR")
+        if v.isdigit():
+            out.add(v)
+    return out
+
+
 def ds_fbt_inbound_orders(sink, ctx, **_):
-    """입고 주문 상세 (계획 수량, 배치별 입고 수량, 상태 이력). 재고 변동이 있었던 입고 건만."""
-    ids = sorted(ctx.get("inbound_ids") or [])
+    """입고 주문 상세 (계획 수량, 배치별 입고 수량, 상태 이력).
+    대상: 조회 기간에 재고 변동이 있었던 IBR + D1에 있는 미완료 IBR + fbt_inbound_ids.txt.
+    (입고 주문 '목록' API가 없어, 아직 한 개도 입고되지 않은 새 IBR은 웹훅이나 위 파일로만 알 수 있다.)"""
+    ids = sorted(set(ctx.get("inbound_ids") or []) | _fbt_open_ids() | _fbt_seed_ids())
     for i in range(0, len(ids), 20):
         d = tts("GET", "/fbt/202409/inbound_orders", {"ids": ",".join(ids[i:i + 20])})
         for io in d.get("inbound_orders") or []:
