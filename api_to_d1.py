@@ -1,0 +1,510 @@
+"""TikTok Shop / TikTok Ads API → Cloudflare D1 (api_rows 테이블)
+
+API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시보드·분석은 D1에서 꺼내 쓴다.
+저장은 Worker /data/ingest (kind="rows") 로 하고, 값이 바뀐 행만 기록된다 (upsert).
+빈 응답이면 아무것도 지우지 않는다 → API가 아직 집계 전인 날짜를 덮어쓰지 않음.
+
+사용:
+  python api_to_d1.py                         # 전체 데이터셋, LA 기준 최근 7일
+  python api_to_d1.py 14                      # 최근 14일
+  python api_to_d1.py 2026-11-01 2026-12-07   # 기간 지정 (백필)
+  python api_to_d1.py 2026-11-01 2026-12-07 --only orders,returns
+  python api_to_d1.py 7 --skip orders
+
+데이터셋 (D1 api_rows.dataset):
+  일자별 성과   shop_daily, product_daily, sku_daily, live_sessions
+  주문·CS       orders(고객 개인정보 제외), returns, cancellations
+  정산          finance_statements, finance_transactions, finance_payments
+  제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
+  프로모션      promotions, coupons
+  물류·재고     warehouses, fbt_warehouses, fbt_inventory(일자별 스냅샷), shops
+  광고          ads_gmv_campaign, ads_gmv_item, ads_spark
+
+권한(scope)이 없는 API(code 105005 등)는 경고만 남기고 다음 데이터셋으로 넘어간다.
+그 외 실패가 있으면 마지막에 실패 목록을 출력하고 종료코드 1.
+"""
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+from datetime import datetime, timedelta
+from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
+
+import requests
+
+import video_perf_upsert as vp            # 앱 키·시크릿·샵 cipher·토큰 (기존 스크립트와 동일한 곳)
+from token_manager import get_valid_token, handle_token_expired
+from tiktok_to_d1 import post             # Worker /data/ingest 서명 전송
+
+BASE = "https://open-api.tiktokglobalshop.com"
+APP_KEY = vp.VIDEO_APP_KEY
+APP_SECRET = vp.VIDEO_APP_SECRET
+SHOP_CIPHER = vp.VIDEO_SHOP_CIPHER
+LA = ZoneInfo("America/Los_Angeles")
+DEFAULT_DAYS = 7
+MAX_POST_BYTES = 700_000                  # D1 한 값 2MB 제한보다 넉넉히 작게
+NO_SCOPE_CODES = {105005, 105006, 105007, 36009004}   # 권한 없음 계열
+
+# 최근 N일 모드에서 데이터셋별 최소 재조회 기간 (나중에 바뀌는 값: 커미션 정산, 정산서 등)
+LOOKBACK_MIN = {"affiliate_orders": 35, "finance_statements": 14, "finance_payments": 14,
+                "returns": 14, "cancellations": 14}
+
+
+class NoScope(Exception):
+    pass
+
+
+class ApiFail(Exception):
+    pass
+
+
+# ───────── TikTok Shop API ─────────
+def _sign(path: str, params: dict, body: str = "") -> str:
+    s = APP_SECRET + path
+    for k in sorted(params):
+        if k in ("sign", "access_token"):
+            continue
+        s += k + str(params[k])
+    s += body + APP_SECRET
+    return hmac.new(APP_SECRET.encode(), s.encode(), hashlib.sha256).hexdigest()
+
+
+def tts(method: str, path: str, query: dict | None = None, body: dict | None = None,
+        shop: bool = True) -> dict:
+    """서명 호출. 성공하면 data(dict) 반환. 권한 없음 → NoScope, 그 외 3회 실패 → ApiFail."""
+    raw = json.dumps(body, separators=(",", ":")) if body is not None else ""
+    token = get_valid_token(vp.VIDEO_ACCESS_TOKEN, vp.VIDEO_REFRESH_TOKEN)
+    last = ""
+    for attempt in range(1, 5):
+        params = {"app_key": APP_KEY, "timestamp": str(int(time.time())),
+                  **({"shop_cipher": SHOP_CIPHER} if shop else {}),
+                  **{k: str(v) for k, v in (query or {}).items() if v not in (None, "")}}
+        params["sign"] = _sign(path, params, raw)
+        url = BASE + path + "?" + urlencode(params, quote_via=quote)
+        headers = {"content-type": "application/json", "x-tts-access-token": token}
+        try:
+            r = requests.request(method, url, headers=headers, data=raw.encode() if raw else None, timeout=60)
+            d = r.json()
+        except Exception as e:
+            last = f"{type(e).__name__}: {str(e)[:120]}"
+            time.sleep(3 * attempt)
+            continue
+        code = d.get("code")
+        if code == 0:
+            return d.get("data") or {}
+        if code == 105002:                          # 토큰 만료
+            nt = handle_token_expired(vp.VIDEO_REFRESH_TOKEN)
+            if nt:
+                token = nt
+                continue
+        if code in NO_SCOPE_CODES:
+            raise NoScope(f"code={code} {str(d.get('message'))[:120]}")
+        last = f"code={code} {str(d.get('message'))[:150]}"
+        if code == 28001022:                        # 분석 API: 조회 가능 기간 밖
+            return {}
+        if code in (36009003, 106001, 106002):      # 파라미터 오류 → 재시도해도 같음
+            break
+        time.sleep(3 * attempt)
+    raise ApiFail(f"{method} {path}: {last}")
+
+
+def paged(method: str, path: str, list_key: str, query: dict | None = None, body: dict | None = None,
+          page_size: int = 100, token_in_body: bool = False, max_pages: int = 5000):
+    """next_page_token 으로 끝까지. 항목을 하나씩 yield."""
+    tok = None
+    for _ in range(max_pages):
+        q = dict(query or {})
+        b = dict(body) if body is not None else None
+        if token_in_body:
+            b = {**(b or {}), "page_size": page_size, **({"page_token": tok} if tok else {})}
+        else:
+            q["page_size"] = page_size
+            if tok:
+                q["page_token"] = tok
+        d = tts(method, path, q, b)
+        for it in d.get(list_key) or []:
+            yield it
+        nt = d.get("next_page_token") or ""
+        if not nt or nt == tok:
+            return
+        tok = nt
+        time.sleep(0.15)
+
+
+# ───────── 날짜 도우미 ─────────
+def la_date(ts) -> str | None:
+    try:
+        ts = int(ts)
+    except (TypeError, ValueError):
+        return None
+    if ts > 10**12:
+        ts //= 1000
+    return datetime.fromtimestamp(ts, LA).strftime("%Y-%m-%d") if ts > 0 else None
+
+
+def la_ts(day: str) -> int:
+    return int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=LA).timestamp())
+
+
+def next_day(day: str) -> str:
+    return (datetime.strptime(day, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def day_list(d0: str, d1: str) -> list[str]:
+    out, d = [], d0
+    while d <= d1:
+        out.append(d)
+        d = next_day(d)
+    return out
+
+
+# ───────── D1 전송 ─────────
+def _j(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class Sink:
+    """데이터셋 하나의 행을 모아 크기 단위로 Worker에 보낸다."""
+
+    def __init__(self, dataset: str):
+        self.dataset, self.buf, self.size, self.count, self.written = dataset, [], 0, 0, 0
+
+    def add(self, key: str, date: str | None, obj):
+        j = _j(obj)
+        row = {"k": str(key)[:300], "d": date, "j": j}
+        n = len(j.encode()) + len(row["k"]) + 40
+        if self.buf and self.size + n > MAX_POST_BYTES:
+            self.flush()
+        self.buf.append(row)
+        self.size += n
+        self.count += 1
+
+    def flush(self, sync: dict | None = None):
+        if not self.buf and not sync:
+            return
+        payload = {"kind": "rows", "dataset": self.dataset, "rows": self.buf}
+        if sync:
+            payload["sync"] = sync
+        res = post(payload)
+        self.written += int(res.get("written", 0) or 0)
+        self.buf, self.size = [], 0
+
+
+# ───────── 데이터셋: 일자별 성과 (분석 API, 날짜는 샵 시간대) ─────────
+def ds_shop_daily(sink, days, **_):
+    for day in days:
+        d = tts("GET", "/analytics/202509/shop/performance",
+                {"start_date_ge": day, "end_date_lt": next_day(day), "granularity": "ALL", "currency": "USD"})
+        for iv in (d.get("performance") or {}).get("intervals") or []:
+            if iv.get("sales") or iv.get("traffic"):
+                sink.add(day, day, iv)
+
+
+def _daily_list(sink, days, path, list_key, id_field="id"):
+    for day in days:
+        for it in paged("GET", path, list_key, {"start_date_ge": day, "end_date_lt": next_day(day),
+                                                 "currency": "USD", "sort_field": "gmv", "sort_order": "DESC"}):
+            sink.add(f"{day}|{it.get(id_field)}", day, it)
+
+
+def ds_product_daily(sink, days, **_):
+    _daily_list(sink, days, "/analytics/202509/shop_products/performance", "products")
+
+
+def ds_sku_daily(sink, days, **_):
+    _daily_list(sink, days, "/analytics/202509/shop_skus/performance", "skus")
+
+
+def ds_live_sessions(sink, days, **_):
+    for day in days:
+        for it in paged("GET", "/analytics/202509/shop_lives/performance", "live_stream_sessions",
+                        {"start_date_ge": day, "end_date_lt": next_day(day), "currency": "USD",
+                         "sort_field": "gmv", "sort_order": "DESC"}):
+            sink.add(str(it.get("id")), day, it)
+
+
+# ───────── 데이터셋: 주문·반품·취소 (시간 범위) ─────────
+ORDER_DROP = {"buyer_email", "buyer_message", "buyer_nickname", "buyer_avatar", "cpf", "cpf_name",
+              "recipient_address"}
+
+
+def strip_order(o: dict) -> dict:
+    """고객 개인정보 제거. 배송지는 주/도시 단위만 남긴다."""
+    out = {k: v for k, v in o.items() if k not in ORDER_DROP}
+    addr = o.get("recipient_address") or {}
+    geo = {}
+    for di in addr.get("district_info") or []:
+        lvl = str(di.get("address_level_name") or di.get("address_level") or "")
+        if lvl.lower() in ("country", "state", "city", "l0", "l1", "l2"):
+            geo[lvl] = di.get("address_name")
+    if addr.get("region_code"):
+        geo["region_code"] = addr.get("region_code")
+    if geo:
+        out["recipient_geo"] = geo
+    return out
+
+
+def _time_windows(t0: int, t1: int, step: int = 86400):
+    a = t0
+    while a < t1:
+        b = min(a + step, t1)
+        yield a, b
+        a = b
+
+
+def _search(sink, path, list_key, id_field, t0, t1, by, page_size, transform=None, date_field="create_time",
+            extra_body=None, sort_field=None):
+    for a, b in _time_windows(t0, t1):
+        body = {f"{by}_ge": a, f"{by}_lt": b, **(extra_body or {})}
+        q = {"sort_field": sort_field} if sort_field else None
+        for it in paged("POST", path, list_key, q, body, page_size=page_size):
+            obj = transform(it) if transform else it
+            sink.add(str(it.get(id_field)), la_date(it.get(date_field)), obj)
+
+
+def ds_orders(sink, t0, t1, mode, **_):
+    # 백필은 생성일 기준, 매일 모드는 수정일 기준 (상태 변경까지 반영)
+    _search(sink, "/order/202309/orders/search", "orders", "id", t0, t1,
+            "create_time" if mode == "range" else "update_time", 100, strip_order,
+            sort_field="create_time")
+
+
+def ds_returns(sink, t0, t1, mode, **_):
+    _search(sink, "/return_refund/202309/returns/search", "return_orders", "return_id", t0, t1,
+            "create_time" if mode == "range" else "update_time", 50)
+
+
+def ds_cancellations(sink, t0, t1, mode, **_):
+    _search(sink, "/return_refund/202309/cancellations/search", "cancellations", "cancel_id", t0, t1,
+            "create_time" if mode == "range" else "update_time", 50)
+
+
+# ───────── 데이터셋: 정산 ─────────
+def ds_finance_statements(sink, t0, t1, ctx, **_):
+    ids = []
+    for st in paged("GET", "/finance/202309/statements", "statements",
+                    {"statement_time_ge": t0, "statement_time_lt": t1, "sort_field": "statement_time"}):
+        sink.add(str(st.get("id")), la_date(st.get("statement_time")), st)
+        ids.append((str(st.get("id")), la_date(st.get("statement_time"))))
+    ctx["statement_ids"] = ids
+
+
+def ds_finance_transactions(sink, ctx, t0, t1, **_):
+    ids = ctx.get("statement_ids")
+    if ids is None:   # 정산서 단계를 건너뛰었으면 여기서 목록만 다시 받는다
+        ids = [(str(s.get("id")), la_date(s.get("statement_time"))) for s in
+               paged("GET", "/finance/202309/statements", "statements",
+                     {"statement_time_ge": t0, "statement_time_lt": t1, "sort_field": "statement_time"})]
+    for sid, sday in ids:
+        for tx in paged("GET", f"/finance/202501/statements/{sid}/statement_transactions", "transactions",
+                        {"sort_field": "order_create_time"}):
+            sink.add(f"{sid}|{tx.get('id')}", la_date(tx.get("order_create_time")) or sday,
+                     {**tx, "statement_id": sid})
+
+
+def ds_finance_payments(sink, t0, t1, **_):
+    for p in paged("GET", "/finance/202309/payments", "payments",
+                   {"create_time_ge": t0, "create_time_lt": t1, "sort_field": "create_time"}):
+        sink.add(str(p.get("id")), la_date(p.get("create_time")), p)
+
+
+# ───────── 데이터셋: 제휴 ─────────
+def ds_affiliate_orders(sink, t0, t1, **_):
+    for a, b in _time_windows(t0, t1):
+        for o in paged("POST", "/affiliate_seller/202410/orders/search", "orders", None,
+                       {"create_time_ge": a, "create_time_lt": b}):
+            sink.add(str(o.get("id")), la_date(o.get("create_time")), o)
+
+
+def ds_sample_applications(sink, **_):
+    for s in paged("POST", "/affiliate_seller/202508/sample_applications/search", "sample_applications",
+                   None, {}, page_size=50):
+        sink.add(str(s.get("id")), None, s)
+
+
+def ds_target_collaborations(sink, **_):
+    for c in paged("POST", "/affiliate_seller/202508/target_collaborations/search", "target_collaborations",
+                   None, {}, page_size=100):
+        sink.add(str(c.get("id")), la_date(c.get("start_time")), c)
+
+
+def ds_open_collaborations(sink, **_):
+    for c in paged("POST", "/affiliate_seller/202412/open_collaborations/search", "open_collaborations",
+                   None, {}, page_size=100):
+        sink.add(str(c.get("id")), None, c)
+
+
+# ───────── 데이터셋: 프로모션 ─────────
+def ds_promotions(sink, **_):
+    for a in paged("POST", "/promotion/202309/activities/search", "activities", None, {},
+                   page_size=100, token_in_body=True):
+        sink.add(str(a.get("id")), la_date(a.get("begin_time")), a)
+
+
+def ds_coupons(sink, **_):
+    for c in paged("POST", "/promotion/202406/coupons/search", "coupons", None, {}, page_size=100):
+        sink.add(str(c.get("id")), None, c)
+
+
+# ───────── 데이터셋: 물류·재고·샵 ─────────
+def ds_warehouses(sink, **_):
+    for w in tts("GET", "/logistics/202309/warehouses").get("warehouses") or []:
+        sink.add(str(w.get("id")), None, w)
+
+
+def ds_fbt_warehouses(sink, **_):
+    for w in tts("GET", "/fbt/202408/warehouses").get("warehouses") or []:
+        sink.add(str(w.get("fbt_warehouse_id")), None, w)
+
+
+def ds_fbt_inventory(sink, **_):
+    today = datetime.now(LA).strftime("%Y-%m-%d")      # 오늘 시점 재고 → 날짜별로 쌓아 추이를 본다
+    for it in paged("POST", "/fbt/202408/inventory/search", "inventory", None, {}, page_size=100):
+        goods = it.get("goods") or {}
+        gid = goods.get("id") or goods.get("goods_id") or _j(goods)[:80]
+        sink.add(f"{today}|{it.get('fbt_warehouse_id')}|{gid}", today, it)
+
+
+def ds_shops(sink, **_):
+    for s in tts("GET", "/authorization/202309/shops", shop=False).get("shops") or []:
+        s = {k: v for k, v in s.items() if k != "cipher"}
+        sink.add(str(s.get("id")), None, s)
+
+
+# ───────── 데이터셋: 광고 (TikTok Ads API, 기존 스크립트 재사용) ─────────
+def _ads_chunks(d0: str, d1: str, size: int = 30):
+    a = d0
+    while a <= d1:
+        b = min((datetime.strptime(a, "%Y-%m-%d") + timedelta(days=size - 1)).strftime("%Y-%m-%d"), d1)
+        yield a, b
+        a = next_day(b)
+
+
+def ds_ads_gmv_campaign(sink, d0, d1, **_):
+    import tiktok_ads as ta
+    token = ta.get_token()
+    for a, b in _ads_chunks(d0, d1):
+        for r in ta.fetch_campaign_rows(token, a, b):
+            row = dict(zip(ta.CAMP_HEADERS, r))
+            sink.add(f"{r[0]}|{r[1]}", r[0], row)
+
+
+def ds_ads_gmv_item(sink, d0, d1, **_):
+    import tiktok_ads as ta
+    token = ta.get_token()
+    for a, b in _ads_chunks(d0, d1):
+        for r in ta.fetch_all_item_rows(token, a, b):
+            row = dict(zip(ta.ITEM_HEADERS, r))
+            sink.add(f"{r[0]}|{r[2]}|{r[4]}|{r[1]}", r[0], row)
+
+
+def ds_ads_spark(sink, d0, d1, **_):
+    import tiktok_spark_ads as ts
+    token = ts.get_token()
+    for a, b in _ads_chunks(d0, d1):
+        for r in ts.fetch_all(token, a, b):
+            row = dict(zip(ts.HEADERS, r))
+            sink.add(f"{r[0]}|{r[1]}", r[0], row)
+
+
+DATASETS = [
+    ("shop_daily", ds_shop_daily),
+    ("product_daily", ds_product_daily),
+    ("sku_daily", ds_sku_daily),
+    ("live_sessions", ds_live_sessions),
+    ("affiliate_orders", ds_affiliate_orders),
+    ("sample_applications", ds_sample_applications),
+    ("target_collaborations", ds_target_collaborations),
+    ("open_collaborations", ds_open_collaborations),
+    ("promotions", ds_promotions),
+    ("coupons", ds_coupons),
+    ("warehouses", ds_warehouses),
+    ("fbt_warehouses", ds_fbt_warehouses),
+    ("fbt_inventory", ds_fbt_inventory),
+    ("shops", ds_shops),
+    ("ads_gmv_campaign", ds_ads_gmv_campaign),
+    ("ads_gmv_item", ds_ads_gmv_item),
+    ("ads_spark", ds_ads_spark),
+    ("returns", ds_returns),
+    ("cancellations", ds_cancellations),
+    ("finance_statements", ds_finance_statements),
+    ("finance_transactions", ds_finance_transactions),
+    ("finance_payments", ds_finance_payments),
+    ("orders", ds_orders),
+]
+
+
+def parse_args(argv):
+    only = skip = None
+    rest = []
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("--only", "--skip") and i + 1 < len(argv):
+            vals = {x.strip() for x in argv[i + 1].split(",") if x.strip()}
+            if argv[i] == "--only":
+                only = vals
+            else:
+                skip = vals
+            i += 2
+            continue
+        rest.append(argv[i])
+        i += 1
+    today = datetime.now(LA).date()
+    if len(rest) >= 2:
+        return "range", rest[0], rest[1], None, only, skip
+    n = int(rest[0]) if rest and rest[0].isdigit() else DEFAULT_DAYS
+    d0 = (today - timedelta(days=n)).strftime("%Y-%m-%d")
+    d1 = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+    return "recent", d0, d1, n, only, skip
+
+
+def main():
+    mode, d0, d1, n, only, skip = parse_args(sys.argv[1:])
+    names = [nm for nm, _ in DATASETS]
+    bad = (only or set()) - set(names)
+    if bad:
+        print(f"알 수 없는 데이터셋: {', '.join(sorted(bad))}\n가능: {', '.join(names)}")
+        sys.exit(2)
+    print(f"\n=== TikTok API → D1 [{d0} ~ {d1}, {mode}] ===", flush=True)
+    ctx, failed, noscope, summary = {}, [], [], []
+    for name, fn in DATASETS:
+        if (only and name not in only) or (skip and name in skip):
+            continue
+        a = d0
+        if mode == "recent" and name in LOOKBACK_MIN:
+            a = min(d0, (datetime.strptime(d1, "%Y-%m-%d") - timedelta(days=LOOKBACK_MIN[name] - 1)).strftime("%Y-%m-%d"))
+        t0 = la_ts(a)
+        t1 = la_ts(next_day(d1)) if mode == "range" else int(time.time())
+        sink = Sink(name)
+        started = time.time()
+        try:
+            fn(sink=sink, days=day_list(a, d1), d0=a, d1=d1, t0=t0, t1=t1, mode=mode, ctx=ctx)
+            sink.flush(sync={"from": a, "to": d1, "rows": sink.count})
+            msg = f"  ✅ {name}: {sink.count}행 (변경 기록 {sink.written}) {time.time() - started:.0f}초"
+            summary.append((name, sink.count))
+        except NoScope as e:
+            sink.buf = []
+            msg = f"  ⚠️  {name}: 권한 없음 — {e}"
+            noscope.append(name)
+        except Exception as e:
+            try:
+                sink.flush()        # 받은 만큼은 저장 (upsert라 다음 실행에서 이어서 채워짐)
+            except Exception:
+                pass
+            msg = f"  ❌ {name}: {type(e).__name__}: {str(e)[:200]} (받은 {sink.count}행)"
+            failed.append(name)
+        print(msg, flush=True)
+
+    if noscope:
+        print(f"\n::warning::권한 없음(앱 재승인 필요할 수 있음): {', '.join(noscope)}", flush=True)
+    if failed:
+        print(f"\n::error::실패한 데이터셋: {', '.join(failed)}", flush=True)
+        sys.exit(1)
+    print("\n완료", flush=True)
+
+
+if __name__ == "__main__":
+    main()

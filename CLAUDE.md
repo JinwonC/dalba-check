@@ -42,6 +42,14 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - Vercel 프로젝트는 Git 연결 없이 만들어져 있다 (자동 배포 아님). `dashboard/`를 바꾸면 Vercel에서 재배포한다.
 - 용량: 유료 플랜은 DB당 10GB.
 
+## TikTok API 원본 → D1 `api_rows` (`api_to_d1.py`)
+- 주문·반품·취소·정산·제휴(주문/샘플/캠페인)·일자별 성과(샵/상품/SKU/라이브)·프로모션·쿠폰·물류·FBT 재고·광고(GMV Max/스파크)를 API 응답 그대로(JSON) 저장한다.
+- 테이블: `api_rows(dataset, key, date, data, first_seen, updated_at)` + 실행 기록 `api_sync`. Worker `/data/ingest` `kind:"rows"`로 적재, 값이 바뀐 행만 기록(upsert, 삭제 없음).
+- 조회: `/data/query` `op:"datasets"`(현황), `op:"api_rows"`(dataset, from, to, key_prefix, limit≤5000, offset).
+- 주문은 고객 개인정보(이메일, 메시지, 닉네임, 배송지 주소 등)를 빼고 `recipient_geo`(주/도시)만 남긴다.
+- 매일: main `daily_sync.yml`의 `api_to_d1.py 7` (제휴 주문 35일, 정산·반품·취소 14일 재조회). 수동·백필: main `api_to_d1.yml` (from/to, only/skip).
+- 권한 없는 API(105005 등)는 경고만 남기고 넘어간다 → 새 권한이 토큰에 없으면 앱 재승인 후 `TOKENS_JSON` 갱신 필요.
+
 ## 반드시 지킬 규칙 (모두 실제 사고에서 나온 것)
 1. **행 위치 보존**: 영상 탭(pickdi video list, 전체 영상성과데이터)은 재정렬하지 않는다. 기존 행은 제자리 갱신, 신규는 맨 아래에만 추가. API가 주지 않는 수동 열(평가, 메모 등)은 보존한다.
 2. **최근 4일 재조회**: SKU·광고는 LA 새벽 기준 전날 데이터가 아직 비어 있을 수 있다. 빈 응답인 날은 기존 데이터를 지우지 않는다.
