@@ -17,7 +17,9 @@
     // 실시간 슬랙 제외: 1=주문 상태, 2·11·12=반품·취소(데일리 리포트로 대체), 13=상담원 입장/퇴장, 14=CS(기록만, 데일리 리포트)
     "SKIP_TYPES": "1,2,11,12,13,14",
     // 같은 건 후속 단계 중 안 보낼 상태 (취소 '완료'는 '승인'과 중복)
-    "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE"
+    "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE",
+    // FBT 입고 알림(#미국물류)은 이 입고 건만 보냄 (쉼표 구분, 비우면 전부). 나머지는 D1에만 기록
+    "FBT_ONLY_IDS": "IBR5769968335841300998"
   },
   // 고객 CS 메시지 기록용 DB (배포 시 자동 생성)
   // DATA: TikTok 영상 성과 저장소 (영상×일자) → Vercel 대시보드가 /data/query 로 조회

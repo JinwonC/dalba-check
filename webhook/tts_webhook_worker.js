@@ -401,6 +401,13 @@ async function forward(env, evt, verified) {
   const st = d.cancel_status || d.cancellation_status || d.return_status;
   if (st && skipSt.includes(st)) return "skipped_status";
   if (Number(evt.type) === 14 && !csShouldSend(evt.data || {})) return "skipped_cs_non_buyer";
+  // FBT 입고: FBT_ONLY_IDS(쉼표 구분)가 있으면 그 입고 건만 슬랙으로 (D1 기록은 buildFbtText에서 전부)
+  const fbtOnly = String(env.FBT_ONLY_IDS || "").split(",").map((s) => s.trim().replace(/^IBR/i, "")).filter(Boolean);
+  const ibr = String((evt.data || {}).inbound_order_id || "").replace(/^IBR/i, "");
+  if (ibr && fbtOnly.length && !fbtOnly.includes(ibr)) {
+    try { await logFbt(env, evt, null); } catch (e) { console.log("fbt log err", e.message); }
+    return "skipped_fbt_not_tracked";
+  }
   if (await seen(evt.tts_notification_id)) return "duplicate";
   if (!env.SLACK_WEBHOOK_URL) {
     console.log("slack: SLACK_WEBHOOK_URL 없음");
