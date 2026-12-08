@@ -59,22 +59,29 @@ const STAGES = ["candidate", "contact", "contract", "in_progress", "done", "hold
 const CLOSED = ["done", "drop"];
 
 const MIGRATIONS = [
-  "ALTER TABLE reviews ADD COLUMN bad INTEGER DEFAULT 0",
+  ["bad", "ALTER TABLE reviews ADD COLUMN bad INTEGER DEFAULT 0"],
   // 재촬영 진행: todo(요청 전) → requested(요청함) → done(재촬영 완료) / skip(안 함)
-  "ALTER TABLE reviews ADD COLUMN reshoot_status TEXT",
-  "ALTER TABLE reviews ADD COLUMN reshoot_on TEXT",
-  "ALTER TABLE reviews ADD COLUMN product_id TEXT",
+  ["reshoot_status", "ALTER TABLE reviews ADD COLUMN reshoot_status TEXT"],
+  ["reshoot_on", "ALTER TABLE reviews ADD COLUMN reshoot_on TEXT"],
+  ["product_id", "ALTER TABLE reviews ADD COLUMN product_id TEXT"],
 ];
 
 let ready = false;
+let reviewCols = new Set();
+const hasAll = () => MIGRATIONS.every(([c]) => reviewCols.has(c));
 async function ensureSchema(env) {
   if (ready) return;
   await env.DATA.batch(SCHEMA.map((s) => env.DATA.prepare(s)));
-  // 나중에 추가한 열 (이미 있으면 오류 → 무시)
-  for (const a of MIGRATIONS) {
-    try { await env.DATA.prepare(a).run(); } catch (e) { /* duplicate column */ }
+  // 나중에 추가한 열: 없는 것만 추가. 실패하면(무료 한도 초과 등) ready로 두지 않고 다음 요청에서 다시 시도
+  const cols = new Set(((await env.DATA.prepare("PRAGMA table_info(reviews)").all()).results || []).map((c) => c.name));
+  let ok = true;
+  for (const [col, sql] of MIGRATIONS) {
+    if (cols.has(col)) continue;
+    try { await env.DATA.prepare(sql).run(); cols.add(col); }
+    catch (e) { ok = false; console.log("migration fail", col, e.message); }
   }
-  ready = true;
+  reviewCols = cols;
+  ready = ok;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,6 +181,7 @@ const clip = (v, n = 1000) => (v == null ? null : String(v).slice(0, n));
 
 // 검수 저장. 리테이너 후보로 체크하면, 그 크리에이터에게 진행 중인 리테이너가 없을 때 'candidate'로 자동 등록
 async function reviewSet(db, body) {
+  if (!hasAll()) return json({ error: "d1_limit", detail: "migration pending" }, 503);
   const vid = String(body.video_id || "");
   if (!vid) return json({ error: "no_video" }, 400);
   const now = Math.floor(Date.now() / 1000);
@@ -245,6 +253,9 @@ async function query(env, body) {
     return json({ rows: r.results || [], stages: STAGES });
   }
   if (op === "retainer_save") return retainerSave(db, body);
+  if ((op === "flagged" || op === "reshoot_save") && !hasAll()) {
+    return op === "flagged" ? json({ rows: [] }) : json({ error: "d1_limit", detail: "migration pending" }, 503);
+  }
   if (op === "flagged") {
     // 재촬영 유도(kind=reshoot) 또는 BAD(kind=bad)로 체크된 영상
     const col = body.kind === "bad" ? "bad" : "reshoot";
@@ -342,7 +353,7 @@ async function query(env, body) {
         (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = v.video_id) AS gmv,
         (SELECT SUM(views) FROM video_daily d WHERE d.video_id = v.video_id) AS views,
         (SELECT SUM(sku_orders) FROM video_daily d WHERE d.video_id = v.video_id) AS sku_orders,
-        rv.retainer, rv.reshoot, rv.bad, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
+        rv.retainer, rv.reshoot, ${reviewCols.has("bad") ? "rv.bad" : "0 AS bad"}, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
         (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
            ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
         (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing
