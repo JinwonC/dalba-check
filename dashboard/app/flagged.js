@@ -4,7 +4,7 @@ import { api, usd, int, tiktokUrl } from "../lib/client";
 import { usePick, PickBox, PickBar } from "./multiopen";
 import { useOwnerFilter, OwnerSelect } from "./ownerfilter";
 import { ProductPicker } from "./productpicker";
-import { PaidBadge } from "./paidbadge";
+import { PaidBadge, PaidFilter, matchPaid } from "./paidbadge";
 const ownerOf = (r) => r.reviewer || "";
 
 // 재촬영 진행: 요청 전 → 요청함 → 재촬영 완료 (+ 안 함)
@@ -84,8 +84,9 @@ export default function Flagged({ kind }) {
   }, [rows]);
 
   const of = useOwnerFilter(rows, ownerOf);
+  const [paidF, setPaidF] = useState("");
   const shown = rows.filter((r) => {
-    if (!of.match(r)) return false;
+    if (!of.match(r) || !matchPaid(paidF, r)) return false;
     if (product && r.pid !== product) return false;
     if (kind === "bad") return true;
     const st = r.reshoot_status || "todo";
@@ -124,6 +125,7 @@ export default function Flagged({ kind }) {
         <ProductPicker label="제품" value={product} onChange={setProduct}
           items={products.map(([id, name]) => ({ value: id, name, id, count: rows.filter((r) => r.pid === id).length }))} />
         <OwnerSelect f={of} label="담당자(검수자)" />
+        <PaidFilter value={paidF} onChange={setPaidF} />
         <span className="muted">{int(shown.length)}개</span>
       </section>
 

@@ -231,3 +231,4 @@ a.btn { display: inline-block; background: var(--accent); color: #fff; padding: 
 a.vtitle + .badge.paid { margin-left: 6px; }
 /* dalba-hub 공용 상단 메뉴(40px)가 붙으면 사이드바 높이를 그만큼 줄임 */
 #dalba-nav + .shell .side { height: calc(100vh - 40px); }
+.seg.small-seg button { padding: 6px 10px; font-size: 12px; }

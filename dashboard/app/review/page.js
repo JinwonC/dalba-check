@@ -4,7 +4,7 @@ import { api, usd, int, tiktokUrl, addDays, getReviewer, setReviewerName } from 
 import { usePick, PickBox, PickBar } from "../multiopen";
 import { TikTokPlayer } from "../player";
 import { ProductPicker } from "../productpicker";
-import { PaidBadge, costText } from "../paidbadge";
+import { PaidBadge, costText, PaidFilter, matchPaid } from "../paidbadge";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -132,6 +132,7 @@ export default function Review() {
   const [to, setTo] = useState("");
   const [product, setProduct] = useState("");
   const [onlyTodo, setOnlyTodo] = useState(false);
+  const [paidF, setPaidF] = useState("");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -167,7 +168,7 @@ export default function Review() {
 
   const shown = groups
     .filter((g) => !product || (g.id || "_none") === product)
-    .map((g) => ({ ...g, rows: onlyTodo ? g.rows.filter((r) => !r.reviewer) : g.rows }))
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => (!onlyTodo || !r.reviewer) && matchPaid(paidF, r)) }))
     .filter((g) => g.rows.length);
 
   const videoCount = new Set(rows.map((r) => r.video_id)).size;
@@ -240,6 +241,7 @@ export default function Review() {
         <label>~ <input type="date" value={to} min={from} max={meta?.last} onChange={(e) => setTo(e.target.value)} /></label>
         <ProductPicker value={product} onChange={setProduct}
           items={groups.map((g) => ({ value: g.id || "_none", name: g.name, id: g.id || "", count: g.rows.length }))} />
+        <PaidFilter value={paidF} onChange={setPaidF} />
         <label className="chk"><input type="checkbox" checked={onlyTodo} onChange={(e) => setOnlyTodo(e.target.checked)} /> 미검수만</label>
         <span className="muted count">영상 {int(videoCount)}개 · 검수 {int(doneCount)}개</span>
       </section>

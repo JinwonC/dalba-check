@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, usd, int, tiktokUrl } from "../../lib/client";
 import { ProductPicker } from "../productpicker";
-import { PaidBadge, costText } from "../paidbadge";
+import { PaidBadge, costText, PaidFilter } from "../paidbadge";
 
 const STAGE_LABEL = {
   candidate: "후보", contact: "컨택", contract: "계약서 요청", in_progress: "협업중",
@@ -41,6 +41,7 @@ export default function Creators() {
   const [product, setProduct] = useState("");
   const [sort, setSort] = useState("retainer");
   const [hideBad, setHideBad] = useState(false);
+  const [paidF, setPaidF] = useState("");
   const [openU, setOpenU] = useState(null);
 
   useEffect(() => {
@@ -88,6 +89,7 @@ export default function Creators() {
   const pname = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const shown = creators
     .filter((c) => (!product || c.products.has(product)) && (!hideBad || !c.bad) &&
+      (!paidF || (paidF === "paid" ? c.paid > 0 : c.paid === 0)) &&
       (!q || c.username.toLowerCase().includes(q.toLowerCase().replace(/^@/, ""))))
     .sort((a, b) => sort === "gmv" ? b.gmv - a.gmv : sort === "recent" ? b.last - a.last : sort === "bad" ? b.bad - a.bad || b.videos.length - a.videos.length
       : b.retainer - a.retainer || a.bad - b.bad || b.gmv - a.gmv);
@@ -108,6 +110,7 @@ export default function Creators() {
           <select value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
         </label>
         <input placeholder="크리에이터 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <PaidFilter value={paidF} onChange={setPaidF} paidLabel="유가 협업 있음" freeLabel="유가 없음" />
         <label className="chk"><input type="checkbox" checked={hideBad} onChange={(e) => setHideBad(e.target.checked)} /> BAD 있는 크리에이터 숨기기</label>
         <span className="muted count">크리에이터 {int(shown.length)}명</span>
       </section>
