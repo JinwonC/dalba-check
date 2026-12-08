@@ -405,8 +405,11 @@ async function forward(env, evt, verified) {
   }
   const text = await buildText(env, evt, verified);
   // CS 전용 슬랙 채널이 있으면 그쪽으로 (Secret SLACK_CS_WEBHOOK_URL, 선택)
-  const target = (Number(evt.type) === 14 || Number(evt.type) === 13) && env.SLACK_CS_WEBHOOK_URL
-    ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
+  // FBT 입고 전용 채널(#미국물류)이 있으면 그쪽으로 (Secret SLACK_FBT_WEBHOOK_URL, 선택)
+  const isFbt = !!(evt.data || {}).inbound_order_id;
+  const target = isFbt && env.SLACK_FBT_WEBHOOK_URL ? env.SLACK_FBT_WEBHOOK_URL
+    : (Number(evt.type) === 14 || Number(evt.type) === 13) && env.SLACK_CS_WEBHOOK_URL
+      ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
   const r = await fetch(String(target).trim(), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -462,6 +465,7 @@ function health(env) {
     shop_cipher: !!env.TTS_SHOP_CIPHER,
     slack_url: !!slack,
     slack_url_format_ok: slack.startsWith("https://hooks.slack.com/"),
+    slack_fbt_url: !!String(env.SLACK_FBT_WEBHOOK_URL || "").trim(),
     verify_mode: env.VERIFY_MODE || "enforce",
     skip_types: env.SKIP_TYPES || "",
     cs_db: !!env.DB,

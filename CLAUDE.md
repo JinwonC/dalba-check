@@ -26,6 +26,7 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - 주소: `https://dalba-tts-webhook.misojinwon.workers.dev` (점검: `/health` — 설정 유무만 표시)
 - 배포: Cloudflare Workers Builds가 **이 브랜치의 `webhook/` 폴더**를 자동 배포 (푸시하면 반영). 설정은 `webhook/wrangler.jsonc`.
 - 비밀값(`TTS_APP_SECRET`, `SLACK_WEBHOOK_URL`)은 **Cloudflare 대시보드 Secrets에만** 있음. 코드·저장소에 넣지 마라.
+- **FBT 입고 알림**: 웹훅 `inbound_order_id` → 입고 상세(계획/입고/불량 수량) 조회해 슬랙 전송 + D1 `fbt_inbound_events`/`fbt_inbound_orders` 기록. 채널: Secret `SLACK_FBT_WEBHOOK_URL`(#미국물류) 있으면 그쪽, 없으면 기본 채널.
 - **실시간 슬랙은 끔** (`SKIP_TYPES=1,2,11,12,13,14`). 고객 CS 메시지(14)는 Worker의 D1(`dalba-cs-log`, 배포 시 자동 생성)에 기록만 함.
 - **데일리 리포트**: `daily_cs_refund_report.py` + main `daily_cs_refund_report.yml`(매일 00:05 UTC = 09:05 KST, 최근 24시간). 반품·취소는 API 직접 조회, CS는 Worker `/report/cs-log`(앱 시크릿 서명)로 조회, 전송은 `/report/notify` → 슬랙 #orders. Actions 로그엔 건수만.
 - TikTok Partner Center > Manage Webhook 구독: 2(Reverse), 6(Deauth), 7(Auth Expire), 11(Cancellation), 12(Return). 슬랙 전송 제외: `SKIP_TYPES=1,2`(2는 11·12와 중복), `SKIP_STATUSES=CANCELLATION_REQUEST_COMPLETE`.
