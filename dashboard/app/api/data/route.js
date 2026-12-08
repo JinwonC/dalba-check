@@ -2,7 +2,8 @@
 // Worker 읽기 키(DATA_API_KEY)는 Vercel 서버에만 있고 브라우저로 나가지 않는다.
 import { NextResponse } from "next/server";
 
-const OPS = new Set(["meta", "products", "daily", "videos", "creators", "product_perf", "video_daily"]);
+const OPS = new Set(["meta", "products", "daily", "videos", "creators", "product_perf", "video_daily",
+  "posted", "review_set", "retainers", "retainer_save"]);
 
 export async function POST(req) {
   const body = await req.json().catch(() => ({}));

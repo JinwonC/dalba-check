@@ -272,7 +272,6 @@ export default function Dashboard() {
             {meta?.first ? ` 보유 기간 ${meta.first} ~ ${meta.last}` : " 아직 적재된 데이터가 없습니다"} · 마지막 적재 {syncedAt}
           </p>
         </div>
-        <button className="ghost" onClick={logout}>로그아웃</button>
       </header>
 
       {err && <div className="error card">오류: {err}</div>}

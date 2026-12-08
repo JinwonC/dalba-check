@@ -42,7 +42,21 @@ const SCHEMA = [
      video_id TEXT NOT NULL, product_id TEXT NOT NULL, PRIMARY KEY (video_id, product_id))`,
   "CREATE INDEX IF NOT EXISTS idx_vp_product ON video_products(product_id)",
   `CREATE TABLE IF NOT EXISTS sync_log (date TEXT PRIMARY KEY, videos INTEGER, synced_at INTEGER)`,
+  "CREATE INDEX IF NOT EXISTS idx_videos_post ON videos(post_time)",
+  // 매니저 검수: 영상별 판단 (retainer=리테이너 후보, reshoot=재촬영 유도)
+  `CREATE TABLE IF NOT EXISTS reviews (
+     video_id TEXT PRIMARY KEY, retainer INTEGER DEFAULT 0, reshoot INTEGER DEFAULT 0,
+     note TEXT, reviewer TEXT, updated_at INTEGER)`,
+  // 리테이너 계약 진행: candidate → contact → contract → in_progress → done (+ hold, drop)
+  `CREATE TABLE IF NOT EXISTS retainers (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, video_id TEXT, product_id TEXT,
+     stage TEXT NOT NULL DEFAULT 'candidate', contacted_on TEXT, existing INTEGER DEFAULT 0,
+     owner TEXT, note TEXT, created_by TEXT, created_at INTEGER, updated_at INTEGER)`,
+  "CREATE INDEX IF NOT EXISTS idx_ret_user ON retainers(username)",
 ];
+
+const STAGES = ["candidate", "contact", "contract", "in_progress", "done", "hold", "drop"];
+const CLOSED = ["done", "drop"];
 
 let ready = false;
 async function ensureSchema(env) {
@@ -129,6 +143,61 @@ const SORTS = {
   ctr: "ctr DESC", post_time: "v.post_time DESC", gpm: "gpm DESC",
 };
 
+
+function nextDay(s) {
+  const d = new Date(s + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+const clip = (v, n = 1000) => (v == null ? null : String(v).slice(0, n));
+
+// 검수 저장. 리테이너 후보로 체크하면, 그 크리에이터에게 진행 중인 리테이너가 없을 때 'candidate'로 자동 등록
+async function reviewSet(db, body) {
+  const vid = String(body.video_id || "");
+  if (!vid) return json({ error: "no_video" }, 400);
+  const now = Math.floor(Date.now() / 1000);
+  const retainer = body.retainer ? 1 : 0, reshoot = body.reshoot ? 1 : 0;
+  await db.prepare(`INSERT INTO reviews (video_id, retainer, reshoot, note, reviewer, updated_at)
+      VALUES (?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET retainer=excluded.retainer,
+      reshoot=excluded.reshoot, note=excluded.note, reviewer=excluded.reviewer, updated_at=excluded.updated_at`)
+    .bind(vid, retainer, reshoot, clip(body.note), clip(body.reviewer, 60), now).run();
+  let created = null;
+  if (retainer) {
+    const v = await db.prepare("SELECT username FROM videos WHERE video_id = ?").bind(vid).first();
+    const user = v && v.username;
+    if (user) {
+      const open = await db.prepare(`SELECT id FROM retainers WHERE username = ? AND stage NOT IN ('done','drop') LIMIT 1`)
+        .bind(user).first();
+      if (!open) {
+        const r = await db.prepare(`INSERT INTO retainers (username, video_id, product_id, stage, created_by, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?)`)
+          .bind(user, vid, clip(body.product_id, 40), "candidate", clip(body.reviewer, 60), now, now).run();
+        created = r.meta?.last_row_id ?? true;
+      }
+    }
+  }
+  return json({ ok: true, created });
+}
+
+async function retainerSave(db, body) {
+  const now = Math.floor(Date.now() / 1000);
+  const stage = STAGES.includes(body.stage) ? body.stage : "candidate";
+  if (body.id) {
+    await db.prepare(`UPDATE retainers SET stage=?, contacted_on=?, existing=?, owner=?, note=?, updated_at=? WHERE id=?`)
+      .bind(stage, clip(body.contacted_on, 10), body.existing ? 1 : 0, clip(body.owner, 60), clip(body.note), now,
+        Number(body.id)).run();
+    return json({ ok: true, id: Number(body.id) });
+  }
+  const user = String(body.username || "").replace(/^@/, "").trim();
+  if (!user) return json({ error: "no_username" }, 400);
+  const r = await db.prepare(`INSERT INTO retainers (username, video_id, product_id, stage, contacted_on, existing, owner, note,
+      created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(user, clip(body.video_id, 40), clip(body.product_id, 40), stage, clip(body.contacted_on, 10),
+      body.existing ? 1 : 0, clip(body.owner, 60), clip(body.note), clip(body.created_by, 60), now, now).run();
+  return json({ ok: true, id: r.meta?.last_row_id });
+}
+
 async function query(env, body) {
   const db = env.DATA;
   const op = String(body.op || "");
@@ -144,6 +213,17 @@ async function query(env, body) {
         GROUP BY p.product_id ORDER BY videos DESC LIMIT 500`).all();
     return json({ rows: r.results || [] });
   }
+  if (op === "review_set") return reviewSet(db, body);
+  if (op === "retainers") {
+    const r = await db.prepare(`SELECT t.*, v.title AS video_title, p.name AS product_name,
+        (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = t.video_id) AS gmv,
+        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = t.video_id) AS views
+      FROM retainers t LEFT JOIN videos v ON v.video_id = t.video_id
+      LEFT JOIN products p ON p.product_id = t.product_id
+      ORDER BY t.updated_at DESC LIMIT 2000`).all();
+    return json({ rows: r.results || [], stages: STAGES });
+  }
+  if (op === "retainer_save") return retainerSave(db, body);
   const rg = range(body);
   if (!rg) return json({ error: "bad_range" }, 400);
   const pc = productClause(body);
@@ -210,6 +290,29 @@ async function query(env, body) {
     const r = await db.prepare(`SELECT date, gmv, views, sku_orders, units_sold, ctr
       FROM video_daily WHERE video_id = ? AND date >= ? AND date <= ? ORDER BY date`)
       .bind(String(body.video_id || ""), rg.from, rg.to).all();
+    return json({ rows: r.results || [] });
+  }
+
+  // ───────── 일일 검수: 게시일 기준 영상 (제품별로 묶는 건 화면에서) ─────────
+  if (op === "posted") {
+    const pc2 = body.product
+      ? { sql: " AND vp.product_id = ?", args: [String(body.product)] } : { sql: "", args: [] };
+    const r = await db.prepare(`SELECT v.video_id, v.title, v.username, v.post_time,
+        vp.product_id, p.name AS product_name,
+        (SELECT ROUND(SUM(gmv),2) FROM video_daily d WHERE d.video_id = v.video_id) AS gmv,
+        (SELECT SUM(views) FROM video_daily d WHERE d.video_id = v.video_id) AS views,
+        (SELECT SUM(sku_orders) FROM video_daily d WHERE d.video_id = v.video_id) AS sku_orders,
+        rv.retainer, rv.reshoot, rv.note, rv.reviewer, rv.updated_at AS reviewed_at,
+        (SELECT stage FROM retainers t WHERE t.username = v.username AND t.stage NOT IN ('done','drop')
+           ORDER BY t.updated_at DESC LIMIT 1) AS retainer_stage,
+        (SELECT MAX(existing) FROM retainers t WHERE t.username = v.username) AS retainer_existing
+      FROM videos v
+      LEFT JOIN video_products vp ON vp.video_id = v.video_id
+      LEFT JOIN products p ON p.product_id = vp.product_id
+      LEFT JOIN reviews rv ON rv.video_id = v.video_id
+      WHERE v.post_time >= ? AND v.post_time < ?${pc2.sql}
+      ORDER BY p.name, views DESC LIMIT 5000`)
+      .bind(rg.from, nextDay(rg.to), ...pc2.args).all();
     return json({ rows: r.results || [] });
   }
   return json({ error: "unknown_op" }, 404);

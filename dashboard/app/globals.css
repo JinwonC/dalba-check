@@ -68,3 +68,24 @@ th.sortable:hover { color: var(--text-primary); }
 .login { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
 .login-card { width: 100%; max-width: 380px; display: grid; gap: 12px; }
 .login-card input { width: 100%; }
+.nav { display: flex; align-items: center; gap: 4px; padding: 10px 20px; border-bottom: 1px solid var(--border);
+  background: var(--surface-1); position: sticky; top: 0; z-index: 5; }
+.nav .brand { margin-right: 12px; }
+.nav a { text-decoration: none; padding: 6px 12px; border-radius: 8px; color: var(--text-secondary); }
+.nav a.on { background: var(--accent); color: var(--surface-1); }
+.nav .en { font-size: 11px; opacity: .7; }
+.grow { flex: 1; }
+.prod-group { margin-top: 18px; }
+.prod-group h3 { font-size: 14px; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
+.chk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.chk input { width: 16px; height: 16px; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
+.badge.warn { border-color: #d28e05; color: #b07400; }
+.note-input { min-width: 160px; width: 100%; }
+tr.done td { opacity: .6; }
+.stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.stages button { padding: 4px 10px; font-size: 12px; }
+.stages button.on { background: var(--accent); color: var(--surface-1); border-color: var(--accent); }
+.stage-count { font-size: 11px; opacity: .8; margin-left: 4px; }
+.stages { flex-wrap: nowrap; }
+td.status { min-width: 90px; }

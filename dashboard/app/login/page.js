@@ -10,7 +10,7 @@ export default function Login() {
     setBusy(true); setErr("");
     const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ password: pw }) });
-    if (r.ok) { window.location.href = "/"; return; }
+    if (r.ok) { window.location.href = "/review"; return; }
     setErr((await r.json().catch(() => ({}))).error || "로그인 실패");
     setBusy(false);
   }
