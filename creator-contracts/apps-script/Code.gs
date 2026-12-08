@@ -83,7 +83,7 @@ function doPost(e) {
         // I–N hold the board's own formulas (codes, rate, KRW, week); only A–H and O are written.
         const values = items.map(function (r) {
           const d = String(r.date).split('-');
-          return [r.name, new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2])), 'PPL 컨텐츠 등', r.channel, r.payee, 'USD', Number(r.amount), r.note];
+          return [r.name, new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2])), r.item || 'PPL 컨텐츠 등', r.channel, r.payee, r.currency || 'USD', Number(r.amount), r.note];
         });
         sheet.getRange(first, 1, values.length, 8).setValues(values);
         sheet.getRange(first, 15, values.length, 1).setValues(items.map(function (r) { return [r.group || '']; }));

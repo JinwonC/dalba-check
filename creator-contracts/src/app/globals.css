@@ -810,7 +810,6 @@ details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-botto
 .af-filters { display: grid; gap: 12px; }
 .af-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .af-grid input, .af-grid select { width: 100%; }
-.af .table input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--ink); }
 .af-scroll { overflow-x: auto; margin: 10px 0; }
 .af-pv .table td { padding: 6px 6px; vertical-align: middle; }
 .af-pv .table input, .af-pv .table select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
@@ -822,3 +821,31 @@ details.sgroup:not([open]) { border-bottom: 1px solid var(--line); padding-botto
 .af-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
 @media (max-width: 900px) { .af-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .af-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A drawn checkbox so the tick always shows, whatever the browser's own style. */
+.af-chk { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; border: 1.5px solid #8d877c; border-radius: 4px; background: var(--surface) center / 14px 14px no-repeat; cursor: pointer; vertical-align: middle; flex: none; }
+.af-chk:checked { background-color: var(--ink); border-color: var(--ink); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.af-chk:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.af-table tr.af-on td { background: var(--yellow-wash); }
+.af-table td.af-pick { cursor: pointer; user-select: none; }
+.af-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.af-sort span { font-size: 10px; opacity: 0.45; }
+.af-sort.on { color: var(--ink); }
+.af-sort.on span { opacity: 1; }
+.af-sort:hover { color: var(--ink); }
+.af-multi { position: relative; }
+.af-multi > summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-height: 38px; padding: 8px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-multi > summary::-webkit-details-marker { display: none; }
+.af-multi > summary::after { content: "▾"; float: right; color: var(--muted); }
+.af-multi-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 260px; max-width: 86vw; max-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--ink); border-radius: 10px; padding: 8px; display: grid; gap: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+.af-multi-list label { display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.af-multi-list label:hover { background: var(--wait-bg); }
+.af-multi-list label span { flex: 1; }
+.af-multi-list small { color: var(--muted); }
+.af-bulk { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin: 10px 0; }
+.af-bulk-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 6px; align-content: start; font-size: 13px; }
+.af-bulk-box label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.af-bulk-box select { min-height: 32px; padding: 4px 6px; font-size: 13px; width: 100%; }
+.af-pv .w-m { width: 130px; }
+.af-code { font-size: 11px; white-space: nowrap; }
+.af-pv td select { min-width: 76px; }

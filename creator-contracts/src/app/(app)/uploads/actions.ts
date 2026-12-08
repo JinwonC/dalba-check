@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { bridgeConfigured, callBridge } from "@/lib/bridge";
 import { requireUser } from "@/lib/session";
 import { mutate } from "@/lib/store";
-import { CHANNELS, GROUPS, MAX_ROWS, REQUESTED_KEY, type BoardRow, type Requested, type Similar } from "@/lib/af";
+import { CHANNELS, CURRENCIES, GROUPS, ITEMS, MAX_ROWS, REQUESTED_KEY, type BoardRow, type Requested, type Similar } from "@/lib/af";
 
 const fail = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
@@ -32,15 +32,15 @@ export async function submitRequest(rows: BoardRow[]): Promise<{ first: number; 
   if (!rows.length || rows.length > MAX_ROWS) return { error: `한 번에 1~${MAX_ROWS}줄까지 신청할 수 있습니다.` };
   const clean: BoardRow[] = [];
   for (const r of rows) {
-    const row = { name: String(r.name || "").trim(), date: String(r.date || ""), channel: String(r.channel || ""), payee: String(r.payee || "").trim(), amount: Number(r.amount), note: String(r.note || "").trim(), group: String(r.group || ""), keys: (r.keys || []).map(String) };
+    const row = { item: String(r.item || ""), currency: String(r.currency || ""), product: String(r.product || ""), name: String(r.name || "").trim(), date: String(r.date || ""), channel: String(r.channel || ""), payee: String(r.payee || "").trim(), amount: Number(r.amount), note: String(r.note || "").trim(), group: String(r.group || ""), keys: (r.keys || []).map(String) };
     if (!row.name || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !row.payee || !(row.amount > 0) || !row.note) return { error: "이름, 집행일, 거래처명, 금액, 비고가 빠진 줄이 있습니다." };
-    if (!CHANNELS.includes(row.channel) || !GROUPS.includes(row.group)) return { error: "채널명 또는 제품군이 목록에 없는 값입니다." };
+    if (!CHANNELS.includes(row.channel) || !GROUPS.includes(row.group) || !CURRENCIES.includes(row.currency) || !ITEMS.some((x) => x.name === row.item)) return { error: "항목명, 채널명, 통화, 제품군 중 관리보드 목록에 없는 값이 있습니다." };
     clean.push(row);
   }
   let first: number;
   let written: string[][];
   try {
-    const res = await callBridge({ action: "afRequest", rows: clean.map(({ keys, ...r }) => r) });
+    const res = await callBridge({ action: "afRequest", rows: clean.map(({ keys, product, ...r }) => r) });
     first = Number(res.first);
     written = (res.rows as string[][]) || [];
   } catch (e) {
