@@ -32,6 +32,14 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - 서명: HMAC-SHA256(app_secret, app_key + body) = `Authorization` 헤더. 실제 알림으로 확인 완료 → `VERIFY_MODE=enforce`.
 - 알림에 주문 상세(상품·금액·취소 사유)를 붙이려면 Secret `TTS_REFRESH_TOKEN` 필요. 구매 경로(크리에이터 영상/라이브)는 **Affiliate Seller 권한이 없어 `105005`** — 권한 추가되면 코드 수정 없이 표시됨.
 
+## 웹 대시보드 (시트 대체): TikTok API → Cloudflare D1 → Vercel
+- 흐름: `tiktok_to_d1.py`(이 브랜치) → Worker `/data/ingest`(앱 시크릿 서명) → D1 `dalba-tiktok-data`(바인딩 `DATA`, 배포 시 자동 생성) → Vercel `dalba-tiktok-dashboard`(루트 `dashboard/`)가 `/data/query`로 조회.
+- 저장 단위는 **영상 × 일자(LA)**. 사이트가 기간 합산. 하루 약 1만 개 영상.
+- 매일: main `daily_sync.yml`의 `tiktok_to_d1.py 7` 단계(최근 7일 교체). 수동·백필: main `tiktok_to_d1.yml`(days 또는 from/to). 하루치를 다 받은 뒤에만 그 날짜를 교체한다.
+- Vercel 환경변수: `DASHBOARD_PASSWORD`(공용 비밀번호), `DATA_API_URL`, `DATA_API_KEY` = HMAC-SHA256(앱 시크릿, "dashboard-read-v1") hex. **앱 시크릿을 바꾸면 DATA_API_KEY도 다시 계산해서 바꿔야 한다.**
+- Vercel 프로젝트는 Git 연결 없이 만들어져 있다 (자동 배포 아님). `dashboard/`를 바꾸면 Vercel에서 재배포한다.
+- 용량: D1 무료 한도는 DB당 500MB. 1년치(약 360만 행)면 근접하므로 그 전에 Workers 유료 플랜(10GB) 또는 오래된 일별 데이터 정리가 필요하다.
+
 ## 반드시 지킬 규칙 (모두 실제 사고에서 나온 것)
 1. **행 위치 보존**: 영상 탭(pickdi video list, 전체 영상성과데이터)은 재정렬하지 않는다. 기존 행은 제자리 갱신, 신규는 맨 아래에만 추가. API가 주지 않는 수동 열(평가, 메모 등)은 보존한다.
 2. **최근 4일 재조회**: SKU·광고는 LA 새벽 기준 전날 데이터가 아직 비어 있을 수 있다. 빈 응답인 날은 기존 데이터를 지우지 않는다.
