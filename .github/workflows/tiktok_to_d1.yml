@@ -1,0 +1,50 @@
+name: TikTok → Cloudflare D1 (수동 / 백필)
+
+# 웹 대시보드 저장소 수동 적재. 매일 적재는 daily_sync.yml 안에서 최근 7일로 돈다.
+#  - days만 넣으면 최근 N일, from/to를 넣으면 그 기간 (API는 약 180일 이전을 거부)
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: '최근 며칠 (from/to를 넣으면 무시)'
+        required: false
+        default: '7'
+      from:
+        description: '시작일 YYYY-MM-DD (LA)'
+        required: false
+        default: ''
+      to:
+        description: '종료일 YYYY-MM-DD (LA)'
+        required: false
+        default: ''
+
+concurrency:
+  group: tiktok-to-d1
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 스크립트는 이 브랜치에만 있다
+          ref: claude/bypass-sheets-timeout-8nw21
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests gspread google-auth
+      - name: Write secret files
+        run: echo '${{ secrets.TOKENS_JSON }}' > tokens.json
+      - name: Run tiktok_to_d1.py
+        env:
+          IN_DAYS: ${{ github.event.inputs.days }}
+          IN_FROM: ${{ github.event.inputs.from }}
+          IN_TO: ${{ github.event.inputs.to }}
+        run: |
+          if [ -n "$IN_FROM" ] && [ -n "$IN_TO" ]; then
+            python tiktok_to_d1.py "$IN_FROM" "$IN_TO"
+          else
+            python tiktok_to_d1.py "${IN_DAYS:-7}"
+          fi
