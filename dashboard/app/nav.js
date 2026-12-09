@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { MARKETS, getMarket, switchMarket } from "../lib/markets";
 
 const I = {
   review: <path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />,
@@ -25,7 +27,11 @@ export const LINKS = [
 
 export default function Shell({ children }) {
   const path = usePathname();
+  // 선택된 마켓은 브라우저에 저장돼 있어서, 읽은 뒤에 화면을 그린다 (그 전에는 데이터 요청을 하지 않음)
+  const [market, setMarket] = useState(null);
+  useEffect(() => { setMarket(getMarket()); }, []);
   if (path === "/login") return children;
+  const mk = MARKETS.find((m) => m.code === market) || MARKETS[0];
   const cur = LINKS.find((l) => l.href === path);
   async function logout() {
     await fetch("/api/logout", { method: "POST" });
@@ -49,13 +55,19 @@ export default function Shell({ children }) {
           );
         })}
         <div className="foot">
-          <div className="store">d'Alba US Store<small>TikTok Shop · LA 기준</small></div>
+          <label className="market">
+            <span>마켓 (국가)</span>
+            <select value={mk.code} onChange={(e) => switchMarket(e.target.value)}>
+              {MARKETS.map((m) => <option key={m.code} value={m.code}>{m.flag} {m.name} ({m.code})</option>)}
+            </select>
+          </label>
+          <div className="store">{mk.store}<small>TikTok Shop · {mk.tz}</small></div>
           <button className="ghost" style={{ width: "100%", marginTop: 8 }} onClick={logout}>로그아웃</button>
         </div>
       </aside>
       <div className="main">
         <div className="topbar">Dashboard <span>›</span> <b>{cur ? cur.label : ""}</b></div>
-        {children}
+        {market ? children : null}
       </div>
     </div>
   );

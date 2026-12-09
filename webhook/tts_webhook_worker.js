@@ -252,8 +252,234 @@ async function buildCsText(env, evt) {
   return lines.join("\n");
 }
 
+// ───────── FBT 입고 (Inbound FBT order status change) ─────────
+// 페이로드의 inbound_order_id로 입고 주문 상세를 조회해 계획/입고 수량을 붙인다. D1(DATA)에도 기록.
+const num = (v) => Number(v || 0);
+const FBT_ST_KO = {
+  CREATED: "생성", SHIPPED: "발송", IN_TRANSIT: "운송 중", ARRIVED: "창고 도착", RECEIVING: "입고 중",
+  PARTIALLY_RECEIVED: "일부 입고", RECEIVED: "입고 완료", COMPLETED: "입고 완료", CANCELLED: "취소",
+  CANCELED: "취소", CLOSED: "종료", WORKING: "작성 중", READY_TO_SHIP: "발송 준비",
+  TO_BE_RECEIVED: "입고 대기 (창고 도착 전)",
+};
+const toMs = (v) => (num(v) < 1e12 ? num(v) * 1000 : num(v));
+const laDay = (v) => new Date(toMs(v) - 8 * 3600e3).toISOString().slice(0, 10);
+const fmtN = (v) => num(v).toLocaleString("en-US");
+
+async function fbtInboundDetail(env, id) {
+  const d = await tts(env, "GET", "/fbt/202409/inbound_orders", { ids: String(id).replace(/^IBR/i, "") });
+  if (!d || d.code !== 0) { console.log("fbt detail", d && d.code, d && d.message); return null; }
+  return ((d.data || {}).inbound_orders || [])[0] || null;
+}
+
+async function logFbt(env, evt, io) {
+  if (!env.DATA) return;
+  const d = evt.data || {};
+  const now = Math.floor(Date.now() / 1000);
+  const day = laDay(num(evt.timestamp) || now);
+  const st = [env.DATA.prepare(`INSERT OR IGNORE INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+      VALUES ('fbt_inbound_events', ?, ?, ?, ?, ?)`)
+    .bind(String(evt.tts_notification_id || `${d.inbound_order_id}|${evt.timestamp}`), day, JSON.stringify(evt), now, now)];
+  if (io) {
+    st.push(env.DATA.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+        VALUES ('fbt_inbound_orders', ?, ?, ?, ?, ?)
+        ON CONFLICT(dataset, key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
+      .bind(String(io.id), laDay(io.create_time),
+        JSON.stringify(io), now, now));
+  }
+  await env.DATA.batch(st);
+}
+
+// ───────── FBT 실시간 동기화 ─────────
+// 웹훅은 "입고 건 상태가 바뀌었다"만 알려 주고, 창고별 입고 수량은 재고 변동 기록 API에만 있다.
+// 그래서 ① FBT 웹훅이 올 때마다 ② 1시간마다(cron) 마지막으로 받은 시각 이후의 재고 변동 기록과
+// 진행 중인 입고 건 상세를 다시 받아 D1에 넣는다. (하루 한 번 도는 api_to_d1.py와 같은 키·형식)
+const FBT_DONE_SQL = "'RECEIVED','COMPLETED','CANCELLED','CANCELED','CLOSED'";
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys)
+  : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
+const pyJson = (o) => JSON.stringify(sortKeys(o));     // api_to_d1.py의 _j()와 같은 모양 (키 정렬) → 같은 값이면 다시 쓰지 않는다
+const laDate = (v) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(toMs(v)));
+let fbtSyncAt = 0;
+
+async function upsertRows(db, dataset, rows, size) {
+  const now = Math.floor(Date.now() / 1000);
+  let written = 0;
+  for (let i = 0; i < rows.length; i += size) {
+    const r = await db.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+      SELECT ?1, json_extract(value,'$.k'), json_extract(value,'$.d'), json_extract(value,'$.j'), ?3, ?3
+      FROM json_each(?2) WHERE true
+      ON CONFLICT(dataset, key) DO UPDATE SET date = COALESCE(excluded.date, api_rows.date),
+        data = excluded.data, updated_at = excluded.updated_at
+      WHERE api_rows.data IS NOT excluded.data
+        OR (excluded.date IS NOT NULL AND api_rows.date IS NOT excluded.date)`)
+      .bind(dataset, JSON.stringify(rows.slice(i, i + size)), now).run();
+    written += (r.meta || {}).changes || 0;
+  }
+  return written;
+}
+
+// 틱톡샵 상품 대표 이미지 (상품 × SKU). 아직 저장되지 않은 상품만 한 번에 20개씩 채운다 — 상세 조회가 상품당 1회라서.
+async function syncProductImages(env) {
+  const have = new Set();
+  const ex = await env.DATA.prepare("SELECT key FROM api_rows WHERE dataset = 'product_images'").all();
+  for (const r of ex.results || []) have.add(String(r.key).split("|")[0]);
+  const ids = [];
+  let error = null, total = 0;
+  for (const path of ["/product/202502/products/search", "/product/202309/products/search"]) {
+    error = null;
+    for (let t = "", n = 0; n < 10; n++) {
+      const q = { page_size: "100" };
+      if (t) q.page_token = t;
+      const d = await tts(env, "POST", path, q, { status: "ACTIVATE" });
+      if (!d || d.code !== 0) { error = `products ${d && d.code}`; break; }
+      for (const p of (d.data || {}).products || []) { total++; if (p.id && !have.has(String(p.id))) ids.push(String(p.id)); }
+      const nt = (d.data || {}).next_page_token || "";
+      if (!nt || nt === t) break;
+      t = nt;
+    }
+    if (!error) break;
+  }
+  const pick = (im) => (im && ((im.thumb_urls || [])[0] || (im.urls || [])[0])) || "";
+  const rows = [];
+  let fetched = 0;
+  for (const id of ids.slice(0, 20)) {
+    const d = await tts(env, "GET", `/product/202309/products/${id}`);
+    if (!d || d.code !== 0) { error = error || `product ${d && d.code}`; continue; }
+    fetched++;
+    const p = d.data || {}, main = pick((p.main_images || [])[0]);
+    const skus = (p.skus || []).length ? p.skus : [{ id: "0" }];
+    for (const s of skus) {
+      const own = pick((s.sales_attributes || []).map((a) => a.sku_img).find((x) => x && ((x.urls || []).length || (x.thumb_urls || []).length)));
+      rows.push({ k: `${id}|${s.id}`, d: null, j: JSON.stringify({ product_id: id, title: p.title || "", sku_id: String(s.id), seller_sku: s.seller_sku || "", image: own || main }) });
+    }
+  }
+  const written = rows.length ? await upsertRows(env.DATA, "product_images", rows, 50) : 0;
+  return { products: total, missing: ids.length, fetched, written, error };
+}
+
+async function syncFbt(env, minGapSec = 0) {
+  if (!env.DATA || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return { skipped: "no_config" };
+  const now = Math.floor(Date.now() / 1000);
+  if (now - fbtSyncAt < minGapSec) return { skipped: "recent" };   // 웹훅이 몰릴 때 연달아 돌지 않게
+  fbtSyncAt = now;
+  // 1) 재고 변동 기록: 마지막으로 저장된 기록 2시간 전부터 (최대 3일 전까지만 거슬러 간다)
+  const last = await env.DATA.prepare("SELECT MAX(key) AS k FROM api_rows WHERE dataset = 'fbt_inventory_records'").first();
+  const lastT = Number(String((last && last.k) || "").split("|")[0]) || 0;
+  const from = Math.max(lastT - 2 * 3600, now - 3 * 86400);
+  const recs = [], ibrs = new Set();
+  let tok = "", pages = 0, error = null;
+  for (; pages < 40; pages++) {
+    const q = { page_size: "100" };
+    if (tok) q.page_token = tok;
+    const d = await tts(env, "POST", "/fbt/202410/inventory_records/search", q, { create_time_ge: from, create_time_le: now });
+    if (!d || d.code !== 0) { error = `records ${d && d.code}`; break; }
+    for (const r of (d.data || {}).inventory_records || []) {
+      const o = r.order || {};
+      recs.push({ k: `${r.create_time}|${r.fbt_warehouse_id}|${(r.goods || {}).id}|${o.id}|${r.changed_quantity}`.slice(0, 300),
+        d: laDate(r.create_time), j: pyJson(r) });
+      if (o.type === "INBOUND_ORDER" && o.id) ibrs.add(String(o.id).toUpperCase().replace(/^IBR/, ""));
+    }
+    const nt = (d.data || {}).next_page_token || "";
+    if (!nt || nt === tok) break;
+    tok = nt;
+  }
+  const recWritten = await upsertRows(env.DATA, "fbt_inventory_records", recs, 100);
+  // 2) 입고 건 상세: 방금 입고가 찍힌 건 + D1에 있는 진행 중인 건
+  const open = await env.DATA.prepare(`SELECT key FROM api_rows a WHERE dataset = 'fbt_inbound_orders' AND NOT EXISTS (
+      SELECT 1 FROM json_each(a.data, '$.order_operation_logs') j
+      WHERE upper(json_extract(j.value, '$.order_status')) IN (${FBT_DONE_SQL}))`).all();
+  for (const r of open.results || []) ibrs.add(String(r.key).toUpperCase().replace(/^IBR/, ""));
+  const ids = [...ibrs].filter((x) => /^\d+$/.test(x)).slice(0, 100), orders = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    const d = await tts(env, "GET", "/fbt/202409/inbound_orders", { ids: ids.slice(i, i + 20).join(",") });
+    if (!d || d.code !== 0) { error = error || `orders ${d && d.code}`; continue; }
+    for (const io of (d.data || {}).inbound_orders || []) orders.push({ k: String(io.id), d: laDate(io.create_time), j: pyJson(io) });
+  }
+  const ordWritten = await upsertRows(env.DATA, "fbt_inbound_orders", orders, 5);
+  // 3) 현재 재고 스냅샷 (창고×상품). 하루 한 번 적재와 같은 키(오늘 날짜|창고|상품)를 덮어써서 오늘 치가 최신으로 유지된다.
+  const today = laDate(now), inv = [];
+  let invErr = null;
+  for (let t = "", n = 0; n < 30; n++) {
+    const q = { page_size: "100" };
+    if (t) q.page_token = t;
+    const d = await tts(env, "POST", "/fbt/202408/inventory/search", q, {});
+    if (!d || d.code !== 0) { invErr = `inventory ${d && d.code}`; break; }
+    for (const it of (d.data || {}).inventory || []) {
+      const gid = (it.goods || {}).id;
+      if (gid) inv.push({ k: `${today}|${it.fbt_warehouse_id}|${gid}`, d: today, j: pyJson(it) });
+    }
+    const nt = (d.data || {}).next_page_token || "";
+    if (!nt || nt === t) break;
+    t = nt;
+  }
+  const invWritten = invErr ? 0 : await upsertRows(env.DATA, "fbt_inventory", inv, 50);
+  if (!invErr && inv.length) {
+    await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_inventory_live', ?, ?, ?, ?)")
+      .bind(today, today, inv.length, now).run();
+  }
+  error = error || invErr;
+  // 지도의 "데이터 갱신" 시각 (조회 자체가 실패했으면 갱신하지 않는다)
+  if (!error) {
+    await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_live', ?, ?, ?, ?)")
+      .bind(laDate(from), laDate(now), recs.length, now).run();
+  }
+  // 4) 상품 이미지 (실패해도 나머지 동기화 결과에는 영향 없음)
+  let images = null;
+  try { images = await syncProductImages(env); } catch (e) { images = { error: String(e && e.message) }; }
+  const out = { from, pages: pages + 1, records: recs.length, records_written: recWritten, orders: orders.length, orders_written: ordWritten,
+    inventory: inv.length, inventory_written: invWritten, images, error };
+  console.log("fbt sync", JSON.stringify(out));
+  return out;
+}
+
+async function buildFbtText(env, evt, verified) {
+  const d = evt.data || {};
+  const id = d.inbound_order_id;
+  let io = null;
+  try { io = await fbtInboundDetail(env, id); } catch (e) { console.log("fbt err", e.message); }
+  try { await logFbt(env, evt, io); } catch (e) { console.log("fbt log err", e.message); }
+  const rawSt = d.inbound_order_status || d.status || d.order_status ||
+    (io && ([...(io.order_operation_logs || [])].sort((a, b) => num(b.operate_time) - num(a.operate_time))[0] || {}).order_status) || "";
+  const lines = [`*📦 [TikTok Shop US] FBT 입고 — ${FBT_ST_KO[rawSt] || rawSt || "상태 변경"}*`];
+  if (!io) {
+    for (const [k, v] of Object.entries(d)) {
+      if (v === undefined || v === null || v === "") continue;
+      const val = /time$/.test(k) ? fmtTime(v) : (typeof v === "object" ? JSON.stringify(v) : String(v));
+      lines.push(`• ${k}: \`${val.slice(0, 200)}\``);
+    }
+    lines.push("• (입고 상세 조회 실패 — 수량은 다음 알림이나 데일리 적재에서 확인)");
+  } else {
+    const planned = new Map();
+    for (const g of io.planned_goods || []) planned.set(String(g.id), { name: g.name || g.reference_code || g.id, plan: num(g.quantity), ok: 0, bad: 0 });
+    for (const b of io.received_batches || []) {
+      const k = String(b.goods_id);
+      const x = planned.get(k) || { name: k, plan: 0, ok: 0, bad: 0 };
+      x.ok += num(b.normal_quantity); x.bad += num(b.defective_quantity);
+      planned.set(k, x);
+    }
+    let P = 0, O = 0, B = 0;
+    for (const x of planned.values()) { P += x.plan; O += x.ok; B += x.bad; }
+    const pct = P ? ` (${Math.round(((O + B) / P) * 100)}%)` : "";
+    lines.push(`• 입고번호: \`${io.id}\` · 창고: ${(io.warehouse || {}).name || "-"}`);
+    lines.push(`• *합계: ${fmtN(O + B)} / ${fmtN(P)}개${pct}* — 정상 ${fmtN(O)}, 불량 ${fmtN(B)}`);
+    const goods = [...planned.values()].sort((a, b) => b.plan - a.plan);
+    for (const x of goods.slice(0, 15)) {
+      const name = String(x.name).length > 60 ? String(x.name).slice(0, 60) + "…" : x.name;
+      lines.push(`   – ${name}: ${fmtN(x.ok + x.bad)}/${fmtN(x.plan)}${x.bad ? ` (불량 ${fmtN(x.bad)})` : ""}`);
+    }
+    if (goods.length > 15) lines.push(`   – 외 ${goods.length - 15}개 품목`);
+    if (io.expect_arrive_time) lines.push(`• 도착 예정: ${fmtTime(io.expect_arrive_time)}`);
+    if (io.actual_arrive_time) lines.push(`• 실제 도착: ${fmtTime(io.actual_arrive_time)}`);
+    const tr = (io.carriers || []).map((c) => `${c.carrier_name || ""} ${c.tracking_number || ""}`.trim()).filter(Boolean);
+    if (tr.length) lines.push(`• 운송장: ${tr.slice(0, 3).join(", ")}${tr.length > 3 ? ` 외 ${tr.length - 3}건` : ""}`);
+  }
+  if (evt.timestamp) lines.push(`• 발생: ${fmtTime(evt.timestamp)}`);
+  if (!verified) lines.push("⚠️ 서명 불일치 — 테스트 모드라 전달됨 (VERIFY_MODE=log)");
+  return lines.join("\n");
+}
+
 async function buildText(env, evt, verified) {
   if (Number(evt.type) === 14) return buildCsText(env, evt);
+  if ((evt.data || {}).inbound_order_id) return buildFbtText(env, evt, verified);
   const orderId = (evt.data || {}).order_id;
   if (!orderId || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return buildBasic(evt, verified);
   try {
@@ -311,12 +537,28 @@ async function forward(env, evt, verified) {
   }
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (skip.includes(String(evt.type))) return "skipped_type";
+  // SEND_TYPES(쉼표 구분)가 있으면 그 종류만 슬랙으로. 파트너센터에서 새 웹훅을 켜도 슬랙이 도배되지 않게 한다
+  const sendOnly = String(env.SEND_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (sendOnly.length && !sendOnly.includes(String(evt.type))) {
+    console.log("skipped_not_in_send_types", evt.type);
+    return "skipped_not_in_send_types";
+  }
   // 같은 건의 후속 단계 알림 줄이기 (예: 취소 '완료'는 '승인' 알림과 중복)
   const skipSt = String(env.SKIP_STATUSES || "").split(",").map((s) => s.trim()).filter(Boolean);
   const d = evt.data || {};
   const st = d.cancel_status || d.cancellation_status || d.return_status;
   if (st && skipSt.includes(st)) return "skipped_status";
   if (Number(evt.type) === 14 && !csShouldSend(evt.data || {})) return "skipped_cs_non_buyer";
+  // FBT 입고: FBT_ONLY_IDS(쉼표 구분)가 있으면 그 입고 건만 슬랙으로 (D1 기록은 buildFbtText에서 전부)
+  const fbtOnly = String(env.FBT_ONLY_IDS || "").split(",").map((s) => s.trim().replace(/^IBR/i, "")).filter(Boolean);
+  const ibr = String((evt.data || {}).inbound_order_id || "").replace(/^IBR/i, "");
+  if (ibr && fbtOnly.length && !fbtOnly.includes(ibr)) {
+    // 슬랙은 안 보내도 입고 상세는 D1에 남긴다 (아직 입고 전인 IBR도 지도에 보이게)
+    let io = null;
+    try { io = await fbtInboundDetail(env, ibr); } catch (e) { console.log("fbt err", e.message); }
+    try { await logFbt(env, evt, io); } catch (e) { console.log("fbt log err", e.message); }
+    return "skipped_fbt_not_tracked";
+  }
   if (await seen(evt.tts_notification_id)) return "duplicate";
   if (!env.SLACK_WEBHOOK_URL) {
     console.log("slack: SLACK_WEBHOOK_URL 없음");
@@ -324,8 +566,11 @@ async function forward(env, evt, verified) {
   }
   const text = await buildText(env, evt, verified);
   // CS 전용 슬랙 채널이 있으면 그쪽으로 (Secret SLACK_CS_WEBHOOK_URL, 선택)
-  const target = (Number(evt.type) === 14 || Number(evt.type) === 13) && env.SLACK_CS_WEBHOOK_URL
-    ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
+  // FBT 입고 전용 채널(#미국물류)이 있으면 그쪽으로 (Secret SLACK_FBT_WEBHOOK_URL, 선택)
+  const isFbt = !!(evt.data || {}).inbound_order_id;
+  const target = isFbt && env.SLACK_FBT_WEBHOOK_URL ? env.SLACK_FBT_WEBHOOK_URL
+    : (Number(evt.type) === 14 || Number(evt.type) === 13) && env.SLACK_CS_WEBHOOK_URL
+      ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
   const r = await fetch(String(target).trim(), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -358,6 +603,7 @@ async function handleReport(request, env, path) {
     const first = await env.DB.prepare("SELECT MIN(create_time) AS t FROM cs_messages").first();
     return json({ rows: r.results || [], logging_since: first ? first.t : null });
   }
+  if (path === "/report/fbt-sync") return json(await syncFbt(env));   // 점검용: 지금 바로 동기화
   if (path === "/report/notify") {
     const url = body.channel === "cs" && env.SLACK_CS_WEBHOOK_URL ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
     if (!url) return json({ error: "no_slack_url" }, 500);
@@ -381,8 +627,10 @@ function health(env) {
     shop_cipher: !!env.TTS_SHOP_CIPHER,
     slack_url: !!slack,
     slack_url_format_ok: slack.startsWith("https://hooks.slack.com/"),
+    slack_fbt_url: !!String(env.SLACK_FBT_WEBHOOK_URL || "").trim(),
     verify_mode: env.VERIFY_MODE || "enforce",
     skip_types: env.SKIP_TYPES || "",
+    send_types: env.SEND_TYPES || "",
     cs_db: !!env.DB,
     data_db: !!env.DATA,
   };
@@ -421,8 +669,16 @@ export default {
     }
     // 응답은 바로 하고, 조회·슬랙 전달은 뒤에서 처리
     ctx.waitUntil(forward(env, evt, verified).catch((e) => console.log("forward err", e.message)));
+    // FBT 입고 알림이면 창고별 입고 수량(재고 변동 기록)도 바로 다시 받는다
+    if ((evt.data || {}).inbound_order_id) {
+      ctx.waitUntil(syncFbt(env, 120).catch((e) => console.log("fbt sync err", e.message)));
+    }
     return new Response(JSON.stringify({ code: 0, message: "success" }), {
       status: 200, headers: { "content-type": "application/json" },
     });
+  },
+  // 1시간마다: 웹훅 없이 수량만 바뀐 경우를 잡는다 (wrangler.jsonc triggers.crons)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(syncFbt(env).catch((e) => console.log("fbt sync err", e.message)));
   },
 };

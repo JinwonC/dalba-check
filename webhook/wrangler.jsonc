@@ -6,6 +6,8 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "observability": { "enabled": true },
+  // 1시간마다 FBT 재고 변동 기록·진행 중 입고 건을 다시 받는다 (syncFbt)
+  "triggers": { "crons": ["17 * * * *"] },
   // 대시보드에서 넣은 변수가 배포 때 지워지지 않게 유지 (비밀값은 Secret 권장)
   "keep_vars": true,
   "vars": {
@@ -15,14 +17,22 @@
     // 실제 알림으로 서명 확인 완료(2026-11-30) → 서명 불일치 요청은 거부
     "VERIFY_MODE": "enforce",
     // 실시간 슬랙 제외: 1=주문 상태, 2·11·12=반품·취소(데일리 리포트로 대체), 13=상담원 입장/퇴장, 14=CS(기록만, 데일리 리포트)
-    "SKIP_TYPES": "1,2,11,12,13,14",
+    // 68·71=SKU 재고 수량 변경 (주문마다 발생, 양이 매우 많음)
+    "SKIP_TYPES": "1,2,11,12,13,14,68,71",
+    // 슬랙으로 보내는 종류는 이것만 (6=앱 승인 해제, 7=승인 만료 예정, 21=FBT 입고). 그 외 새로 구독한 웹훅은 전부 무시
+    "SEND_TYPES": "6,7,21",
     // 같은 건 후속 단계 중 안 보낼 상태 (취소 '완료'는 '승인'과 중복)
-    "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE"
+    "SKIP_STATUSES": "CANCELLATION_REQUEST_COMPLETE",
+    // FBT 입고 알림(#미국물류)은 이 입고 건만 보냄 (쉼표 구분, 비우면 전부). 나머지는 D1에만 기록
+    "FBT_ONLY_IDS": "IBR5769968335841300998"
   },
   // 고객 CS 메시지 기록용 DB (배포 시 자동 생성)
   // DATA: TikTok 영상 성과 저장소 (영상×일자) → Vercel 대시보드가 /data/query 로 조회
   "d1_databases": [
     { "binding": "DB", "database_name": "dalba-cs-log" },
-    { "binding": "DATA", "database_name": "dalba-tiktok-data" }
+    { "binding": "DATA", "database_name": "dalba-tiktok-data" },
+    // 마켓별 영상 DB (구조는 DATA와 같다). 새 국가는 여기에 DATA_<국가코드> 를 추가하고 data_api.js MARKETS 에 등록.
+    // UK: dalba-uk 저장소의 수집기가 채우는 DB
+    { "binding": "DATA_UK", "database_name": "tiktok-shop-uk" }
   ]
 }

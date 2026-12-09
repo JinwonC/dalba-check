@@ -1,17 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { api, usd, usd0 } from "../lib/client";
+import { marketInfo } from "../lib/markets";
 
 // ───────── 유틸 ─────────
-async function api(body) {
-  const r = await fetch("/api/data", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(body) });
-  if (r.status === 401) { window.location.href = "/login"; throw new Error("unauthorized"); }
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-  return d;
-}
-const usd = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const usd0 = (n) => "$" + Math.round(Number(n || 0)).toLocaleString("en-US");
 const int = (n) => Math.round(Number(n || 0)).toLocaleString("en-US");
 const pct = (n) => (Number(n || 0) * 100).toFixed(2) + "%";
 const compact = (n) => {
@@ -266,9 +258,9 @@ export default function Dashboard() {
     <main className="wrap">
       <header className="top">
         <div>
-          <h1>d'Alba US · TikTok 영상 성과</h1>
+          <h1>d'Alba {marketInfo().code} · TikTok 영상 성과</h1>
           <p className="muted">
-            TikTok Shop API → Cloudflare 저장소 · 날짜는 LA 기준 ·
+            TikTok Shop API → Cloudflare 저장소 · 날짜는 {marketInfo().tz} ·
             {meta?.first ? ` 보유 기간 ${meta.first} ~ ${meta.last}` : " 아직 적재된 데이터가 없습니다"} · 마지막 적재 {syncedAt}
           </p>
         </div>

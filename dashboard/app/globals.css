@@ -38,6 +38,10 @@ h2 { font-size: 15px; font-weight: 600; margin: 0; }
 .side .foot { margin-top: auto; border-top: 1px solid var(--border); padding-top: 10px; }
 .side .store { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font-size: 13px; }
 .side .store small { display: block; color: var(--text-muted); font-size: 11px; }
+.side .market { display: block; margin-bottom: 8px; }
+.side .market span { display: block; font-size: 11px; color: var(--text-muted); padding: 0 2px 4px; }
+.side .market select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
 .main { flex: 1; min-width: 0; }
 .topbar { height: 52px; border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 24px;
   gap: 8px; color: var(--text-secondary); position: sticky; top: 0; background: #fff; z-index: 4; }
