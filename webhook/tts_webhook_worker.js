@@ -289,6 +289,83 @@ async function logFbt(env, evt, io) {
   await env.DATA.batch(st);
 }
 
+// ───────── FBT 실시간 동기화 ─────────
+// 웹훅은 "입고 건 상태가 바뀌었다"만 알려 주고, 창고별 입고 수량은 재고 변동 기록 API에만 있다.
+// 그래서 ① FBT 웹훅이 올 때마다 ② 1시간마다(cron) 마지막으로 받은 시각 이후의 재고 변동 기록과
+// 진행 중인 입고 건 상세를 다시 받아 D1에 넣는다. (하루 한 번 도는 api_to_d1.py와 같은 키·형식)
+const FBT_DONE_SQL = "'RECEIVED','COMPLETED','CANCELLED','CANCELED','CLOSED'";
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys)
+  : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
+const pyJson = (o) => JSON.stringify(sortKeys(o));     // api_to_d1.py의 _j()와 같은 모양 (키 정렬) → 같은 값이면 다시 쓰지 않는다
+const laDate = (v) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(toMs(v)));
+let fbtSyncAt = 0;
+
+async function upsertRows(db, dataset, rows, size) {
+  const now = Math.floor(Date.now() / 1000);
+  let written = 0;
+  for (let i = 0; i < rows.length; i += size) {
+    const r = await db.prepare(`INSERT INTO api_rows (dataset, key, date, data, first_seen, updated_at)
+      SELECT ?1, json_extract(value,'$.k'), json_extract(value,'$.d'), json_extract(value,'$.j'), ?3, ?3
+      FROM json_each(?2) WHERE true
+      ON CONFLICT(dataset, key) DO UPDATE SET date = COALESCE(excluded.date, api_rows.date),
+        data = excluded.data, updated_at = excluded.updated_at
+      WHERE api_rows.data IS NOT excluded.data
+        OR (excluded.date IS NOT NULL AND api_rows.date IS NOT excluded.date)`)
+      .bind(dataset, JSON.stringify(rows.slice(i, i + size)), now).run();
+    written += (r.meta || {}).changes || 0;
+  }
+  return written;
+}
+
+async function syncFbt(env, minGapSec = 0) {
+  if (!env.DATA || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return { skipped: "no_config" };
+  const now = Math.floor(Date.now() / 1000);
+  if (now - fbtSyncAt < minGapSec) return { skipped: "recent" };   // 웹훅이 몰릴 때 연달아 돌지 않게
+  fbtSyncAt = now;
+  // 1) 재고 변동 기록: 마지막으로 저장된 기록 2시간 전부터 (최대 3일 전까지만 거슬러 간다)
+  const last = await env.DATA.prepare("SELECT MAX(key) AS k FROM api_rows WHERE dataset = 'fbt_inventory_records'").first();
+  const lastT = Number(String((last && last.k) || "").split("|")[0]) || 0;
+  const from = Math.max(lastT - 2 * 3600, now - 3 * 86400);
+  const recs = [], ibrs = new Set();
+  let tok = "", pages = 0, error = null;
+  for (; pages < 40; pages++) {
+    const q = { page_size: "100" };
+    if (tok) q.page_token = tok;
+    const d = await tts(env, "POST", "/fbt/202410/inventory_records/search", q, { create_time_ge: from, create_time_le: now });
+    if (!d || d.code !== 0) { error = `records ${d && d.code}`; break; }
+    for (const r of (d.data || {}).inventory_records || []) {
+      const o = r.order || {};
+      recs.push({ k: `${r.create_time}|${r.fbt_warehouse_id}|${(r.goods || {}).id}|${o.id}|${r.changed_quantity}`.slice(0, 300),
+        d: laDate(r.create_time), j: pyJson(r) });
+      if (o.type === "INBOUND_ORDER" && o.id) ibrs.add(String(o.id).toUpperCase().replace(/^IBR/, ""));
+    }
+    const nt = (d.data || {}).next_page_token || "";
+    if (!nt || nt === tok) break;
+    tok = nt;
+  }
+  const recWritten = await upsertRows(env.DATA, "fbt_inventory_records", recs, 100);
+  // 2) 입고 건 상세: 방금 입고가 찍힌 건 + D1에 있는 진행 중인 건
+  const open = await env.DATA.prepare(`SELECT key FROM api_rows a WHERE dataset = 'fbt_inbound_orders' AND NOT EXISTS (
+      SELECT 1 FROM json_each(a.data, '$.order_operation_logs') j
+      WHERE upper(json_extract(j.value, '$.order_status')) IN (${FBT_DONE_SQL}))`).all();
+  for (const r of open.results || []) ibrs.add(String(r.key).toUpperCase().replace(/^IBR/, ""));
+  const ids = [...ibrs].filter((x) => /^\d+$/.test(x)).slice(0, 100), orders = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    const d = await tts(env, "GET", "/fbt/202409/inbound_orders", { ids: ids.slice(i, i + 20).join(",") });
+    if (!d || d.code !== 0) { error = error || `orders ${d && d.code}`; continue; }
+    for (const io of (d.data || {}).inbound_orders || []) orders.push({ k: String(io.id), d: laDate(io.create_time), j: pyJson(io) });
+  }
+  const ordWritten = await upsertRows(env.DATA, "fbt_inbound_orders", orders, 5);
+  // 지도의 "데이터 갱신" 시각 (조회 자체가 실패했으면 갱신하지 않는다)
+  if (!error) {
+    await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_live', ?, ?, ?, ?)")
+      .bind(laDate(from), laDate(now), recs.length, now).run();
+  }
+  const out = { from, pages: pages + 1, records: recs.length, records_written: recWritten, orders: orders.length, orders_written: ordWritten, error };
+  console.log("fbt sync", JSON.stringify(out));
+  return out;
+}
+
 async function buildFbtText(env, evt, verified) {
   const d = evt.data || {};
   const id = d.inbound_order_id;
@@ -455,6 +532,7 @@ async function handleReport(request, env, path) {
     const first = await env.DB.prepare("SELECT MIN(create_time) AS t FROM cs_messages").first();
     return json({ rows: r.results || [], logging_since: first ? first.t : null });
   }
+  if (path === "/report/fbt-sync") return json(await syncFbt(env));   // 점검용: 지금 바로 동기화
   if (path === "/report/notify") {
     const url = body.channel === "cs" && env.SLACK_CS_WEBHOOK_URL ? env.SLACK_CS_WEBHOOK_URL : env.SLACK_WEBHOOK_URL;
     if (!url) return json({ error: "no_slack_url" }, 500);
@@ -519,8 +597,16 @@ export default {
     }
     // 응답은 바로 하고, 조회·슬랙 전달은 뒤에서 처리
     ctx.waitUntil(forward(env, evt, verified).catch((e) => console.log("forward err", e.message)));
+    // FBT 입고 알림이면 창고별 입고 수량(재고 변동 기록)도 바로 다시 받는다
+    if ((evt.data || {}).inbound_order_id) {
+      ctx.waitUntil(syncFbt(env, 120).catch((e) => console.log("fbt sync err", e.message)));
+    }
     return new Response(JSON.stringify({ code: 0, message: "success" }), {
       status: 200, headers: { "content-type": "application/json" },
     });
+  },
+  // 1시간마다: 웹훅 없이 수량만 바뀐 경우를 잡는다 (wrangler.jsonc triggers.crons)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(syncFbt(env).catch((e) => console.log("fbt sync err", e.message)));
   },
 };

@@ -6,6 +6,8 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "observability": { "enabled": true },
+  // 1시간마다 FBT 재고 변동 기록·진행 중 입고 건을 다시 받는다 (syncFbt)
+  "triggers": { "crons": ["17 * * * *"] },
   // 대시보드에서 넣은 변수가 배포 때 지워지지 않게 유지 (비밀값은 Secret 권장)
   "keep_vars": true,
   "vars": {
