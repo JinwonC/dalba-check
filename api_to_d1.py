@@ -17,6 +17,7 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
   정산          finance_statements, finance_transactions, finance_payments
   제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
   프로모션      promotions, coupons
+  3PL 재고      code_map(바코드↔국내 코드), hanjin_inventory(한진 창고 재고, 구글 시트에서 읽음)
   물류·재고     warehouses, fbt_warehouses, fbt_inventory(일자별 스냅샷), fbt_inventory_records, fbt_inbound_orders, shops
                (+ Worker가 웹훅으로 실시간 기록: fbt_inbound_events, fbt_inbound_orders)
   광고          ads_gmv_campaign, ads_gmv_item, ads_spark
@@ -28,6 +29,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta
@@ -478,6 +480,98 @@ def ds_ads_spark(sink, d0, d1, **_):
             sink.add(f"{r[0]}|{r[1]}", r[0], row)
 
 
+# ───────── 3PL(한진) 재고: 구글 시트 "2026년 미국 DOS" → D1 ─────────
+# "HANJIN inv" 탭 = 한진 창고 재고 (Product Sku = 바코드, 채널용은 -OY/-MKT 같은 꼬리표가 붙는다)
+# "매칭 코드" 탭 = 바코드(Ean Code, H열) ↔ 국내 코드(Model, E열)
+DOS_SHEET_ID = "1MlK2EM3ai-TD_36-LrcM4zd6q1hqE0Wl8lNSiU1BQWI"
+_dos_cache = {}
+
+
+def _dos_values(tab: str) -> list:
+    """서비스 계정으로 탭 전체를 읽는다. 계정 파일이 없거나 시트 권한이 없으면 NoScope (경고만 하고 넘어감)."""
+    if tab in _dos_cache:
+        return _dos_cache[tab]
+    if not os.path.exists("service_account.json"):
+        raise NoScope("service_account.json 없음 (이 실행에서는 시트를 읽지 않음)")
+    import gspread
+    from google.oauth2.service_account import Credentials
+    try:
+        creds = Credentials.from_service_account_file(
+            "service_account.json", scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"])
+        vals = gspread.authorize(creds).open_by_key(DOS_SHEET_ID).worksheet(tab).get_all_values()
+    except (gspread.exceptions.APIError, gspread.exceptions.SpreadsheetNotFound, PermissionError) as e:
+        raise NoScope(f"'2026년 미국 DOS' 시트를 읽지 못함 — 서비스 계정에 보기 권한 공유 필요 ({type(e).__name__})")
+    _dos_cache[tab] = vals
+    return vals
+
+
+def _num(v) -> int:
+    try:
+        return int(float(str(v).replace(",", "").strip() or 0))
+    except ValueError:
+        return 0
+
+
+def code_map_rows(values: list) -> dict:
+    """매칭 코드 탭 → {바코드: {ean, code(대표), name, codes:[{code,name,n}]}}.
+    한 바코드에 국내 코드가 여러 개면(KR/US/JP판, 세트) US로 끝나는 코드를, 없으면 가장 자주 나온 코드를 대표로 쓴다."""
+    head = [str(h).strip().lower() for h in (values[0] if values else [])]
+    ci = lambda name, default: head.index(name) if name in head else default
+    c_model, c_name, c_ean = ci("model", 4), ci("model name", 5), ci("ean code", 7)
+    acc = {}
+    for r in values[1:]:
+        if len(r) <= max(c_model, c_ean):
+            continue
+        ean, code = str(r[c_ean]).strip(), str(r[c_model]).strip()
+        if not re.fullmatch(r"\d{8,14}", ean) or not code:
+            continue
+        e = acc.setdefault(ean, {}).setdefault(code, {"code": code, "name": "", "n": 0})
+        e["n"] += 1
+        e["name"] = e["name"] or (str(r[c_name]).strip() if len(r) > c_name else "")
+    out = {}
+    for ean, codes in acc.items():
+        lst = sorted(codes.values(), key=lambda x: (-x["n"], x["code"]))
+        best = next((x for x in lst if x["code"].upper().endswith("US")), lst[0])
+        out[ean] = {"ean": ean, "code": best["code"], "name": best["name"], "codes": lst}
+    return out
+
+
+def hanjin_rows(values: list, cmap: dict) -> list:
+    """HANJIN inv 탭 → 행 목록. 보험용 가짜 품목(ROUTEINS…)은 뺀다. 바코드로 국내 코드를 붙인다."""
+    head = [str(h).strip().lower() for h in (values[0] if values else [])]
+    ci = lambda name, default: head.index(name) if name in head else default
+    c = {k: ci(n, d) for k, n, d in [("location", "location", 0), ("sku", "product sku", 2), ("name", "product name", 3),
+         ("non_shippable", "non-shippalbe", 4), ("shippable", "shippable", 5), ("on_hand", "on hand", 6),
+         ("in_transit", "in transit", 7), ("allocated", "allocated qty", 8), ("available", "available qty", 9)]}
+    out = []
+    for r in values[1:]:
+        r = list(r) + [""] * 12
+        sku = str(r[c["sku"]]).strip()
+        if not sku or sku.upper().startswith("ROUTEINS"):
+            continue
+        m = re.match(r"(\d{8,14})(?:-(\w+))?$", sku)
+        barcode = m.group(1) if m else ""
+        hit = cmap.get(barcode) or {}
+        row = {"sku": sku, "barcode": barcode, "tag": (m.group(2) or "") if m else "", "name": str(r[c["name"]]).strip(),
+               "location": str(r[c["location"]]).strip(), "code": hit.get("code", ""), "code_name": hit.get("name", "")}
+        for k in ("non_shippable", "shippable", "on_hand", "in_transit", "allocated", "available"):
+            row[k] = _num(r[c[k]])
+        out.append(row)
+    return out
+
+
+def ds_code_map(sink, **_):
+    for ean, row in code_map_rows(_dos_values("매칭 코드")).items():
+        sink.add(ean, None, row)
+
+
+def ds_hanjin_inventory(sink, **_):
+    today = datetime.now(LA).strftime("%Y-%m-%d")      # 오늘 시점 재고 → 날짜별로 쌓는다 (조회는 가장 최근 날짜)
+    cmap = code_map_rows(_dos_values("매칭 코드"))
+    for row in hanjin_rows(_dos_values("HANJIN inv"), cmap):
+        sink.add(f"{today}|{row['sku']}", today, row)
+
+
 DATASETS = [
     ("shop_daily", ds_shop_daily),
     ("product_daily", ds_product_daily),
@@ -494,6 +588,8 @@ DATASETS = [
     ("fbt_inventory", ds_fbt_inventory),
     ("fbt_inventory_records", ds_fbt_inventory_records),
     ("fbt_inbound_orders", ds_fbt_inbound_orders),
+    ("code_map", ds_code_map),
+    ("hanjin_inventory", ds_hanjin_inventory),
     ("shops", ds_shops),
     ("ads_gmv_campaign", ds_ads_gmv_campaign),
     ("ads_gmv_item", ds_ads_gmv_item),

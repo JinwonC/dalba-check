@@ -360,6 +360,14 @@ async function query(db, body, cols) {
     return json({ rows, next_offset: rows.length === limit ? offset + limit : null });
   }
   // FBT 입고 지도: 입고 주문(IBR) + 창고 + 재고 변동 중 입고분만 (IBR × 창고 × 상품) 합산. 읽기 전용.
+  // 3PL(한진) 재고: 가장 최근 날짜의 스냅샷. 국내 코드는 적재할 때 바코드로 맞춰 행에 넣어 둔다.
+  if (op === "hanjin_stock") {
+    const r = await db.prepare(`SELECT data, date FROM api_rows WHERE dataset = 'hanjin_inventory'
+        AND date = (SELECT MAX(date) FROM api_rows WHERE dataset = 'hanjin_inventory') ORDER BY key`).all();
+    const sync = await db.prepare("SELECT synced_at AS t FROM api_sync WHERE dataset = 'hanjin_inventory'").first();
+    const rows = (r.results || []).map((x) => { try { return JSON.parse(x.data); } catch { return null; } }).filter(Boolean);
+    return json({ rows, date: ((r.results || [])[0] || {}).date || null, synced_at: (sync && sync.t) || null });
+  }
   if (op === "fbt_map") {
     const parse = (x) => { try { return JSON.parse(x.data); } catch { return null; } };
     const [o, w, r, ...rest] = await db.batch([

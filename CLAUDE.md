@@ -78,3 +78,8 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 ## 참고 문서
 - `handoff/dalba-us-sync/HANDOFF.md`: 영상·SKU·광고 적재의 상세 동작과 시트 ID
 - `.claude/skills/video-grading/SKILL.md`: 크리에이터 영상 GOOD/OK/BAD 평가 기준
+
+## 3PL(한진) 재고 → D1
+- 구글 시트 "2026년 미국 DOS"의 `HANJIN inv` 탭(한진 창고 재고)과 `매칭 코드` 탭(바코드 ↔ 국내 코드)을 `api_to_d1.py`의 `code_map`, `hanjin_inventory` 데이터셋으로 D1에 넣는다. 조회는 Worker op `hanjin_stock`(가장 최근 날짜).
+- 매일 `daily_sync.yml`의 `api_to_d1.py`가 함께 읽는다. **서비스 계정에 그 시트 보기 권한이 없으면 경고만 내고 넘어간다**(다른 데이터셋은 그대로 적재).
+- 보험용 가짜 품목(`ROUTEINS…`)은 뺀다. `Product Sku`의 `-OY`/`-MKT` 꼬리표는 떼고 바코드로 맞춘다. 한 바코드에 국내 코드가 여럿이면 US로 끝나는 코드, 없으면 가장 자주 나온 코드가 대표.
