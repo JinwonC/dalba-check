@@ -11,6 +11,7 @@
   if (window.__dalbaNav || window.top !== window.self) return;
   window.__dalbaNav = true;
 
+  var BAR = 40; // menu height in px
   var HUB = "https://dalring.vercel.app/";
   var TOOLS = [
     { ko: "계약 관리", en: "Contracts", url: "https://dalba-creator-contracts.vercel.app/", host: "dalba-creator-contracts.vercel.app", alt: "dalba-contracts.vercel.app", not: "/uploads" },
@@ -45,7 +46,8 @@
     // Shadow DOM keeps each site's own styles from leaking into the menu, and the reverse.
     var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
     var css =
-      ":host{all:initial;display:block}" +
+      // Stays at the top while the page scrolls, above the site's own layers.
+      ":host{all:initial;display:block;position:sticky;top:0;z-index:2147483000}" +
       ".bar{display:flex;align-items:center;gap:6px;background:#141414;color:#fff;padding:0 14px;height:40px;overflow-x:auto;white-space:nowrap;" +
       "font:600 13px/1 system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;-webkit-font-smoothing:antialiased;scrollbar-width:none}" +
       ".bar::-webkit-scrollbar{display:none}" +
@@ -61,6 +63,31 @@
     }
     root.innerHTML = "<style>" + css + '</style><nav class="bar" aria-label="d\'AlRing">' + html + "</nav>";
     document.body.insertBefore(host, document.body.firstChild);
+    shift();
+    window.addEventListener("load", shift);
+    setTimeout(shift, 1500);
+  }
+
+  // A site's own header that sticks to the top of the window would hide under the menu; move it just below.
+  function shift() {
+    var all = document.body.getElementsByTagName("*");
+    if (all.length > 6000) return;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.id === "dalba-nav" || el.getAttribute("data-dalba-shift")) continue;
+      var cs = getComputedStyle(el);
+      if ((cs.position !== "sticky" && cs.position !== "fixed") || cs.top !== "0px") continue;
+      if (el.offsetHeight > window.innerHeight / 2) continue; // full-screen layers and side panels stay put
+      if (cs.position === "sticky" && scrollsInside(el)) continue;
+      el.setAttribute("data-dalba-shift", "1");
+      el.style.top = BAR + "px";
+    }
+  }
+  function scrollsInside(el) {
+    for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowY)) return true;
+    }
+    return false;
   }
 
   if (document.body) build();
