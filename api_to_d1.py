@@ -389,8 +389,9 @@ FBT_DONE = {"RECEIVED", "COMPLETED", "CANCELLED", "CANCELED", "CLOSED"}
 FBT_IDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fbt_inbound_ids.txt")
 
 
-def _fbt_open_ids() -> set:
-    """D1에 이미 있는 입고 주문 중 아직 끝나지 않은 것 (조회 기간 밖이어도 상태를 계속 갱신)."""
+def _fbt_d1_ids() -> tuple:
+    """D1에 이미 있는 입고 주문을 (아직 안 끝난 것, 끝난 것)으로 나눠 돌려준다.
+    안 끝난 것은 조회 기간 밖이어도 계속 갱신하고, 끝난 것은 다시 받지 않는다."""
     from tiktok_to_d1 import WORKER
     key = hmac.new(APP_SECRET.encode(), b"dashboard-read-v1", hashlib.sha256).hexdigest()
     try:
@@ -399,14 +400,16 @@ def _fbt_open_ids() -> set:
         rows = r.json().get("rows") or []
     except Exception as e:
         print(f"  ⚠️ 기존 입고 주문 조회 실패 (건너뜀): {type(e).__name__}")
-        return set()
-    out = set()
+        return set(), set()
+    out, done = set(), set()
     for x in rows:
         logs = sorted((x.get("data") or {}).get("order_operation_logs") or [],
                       key=lambda l: l.get("operate_time") or 0)
         if not logs or str(logs[-1].get("order_status")).upper() not in FBT_DONE:
             out.add(str(x.get("key")).upper().removeprefix("IBR"))
-    return out
+        else:
+            done.add(str(x.get("key")).upper().removeprefix("IBR"))
+    return out, done
 
 
 def _fbt_seed_ids() -> set:
@@ -423,9 +426,10 @@ def _fbt_seed_ids() -> set:
 
 def ds_fbt_inbound_orders(sink, ctx, **_):
     """입고 주문 상세 (계획 수량, 배치별 입고 수량, 상태 이력).
-    대상: 조회 기간에 재고 변동이 있었던 IBR + D1에 있는 미완료 IBR + fbt_inbound_ids.txt.
+    대상: 조회 기간에 재고 변동이 있었던 IBR + D1에 있는 미완료 IBR + fbt_inbound_ids.txt 중 D1에 완료로 없는 것.
     (입고 주문 '목록' API가 없어, 아직 한 개도 입고되지 않은 새 IBR은 웹훅이나 위 파일로만 알 수 있다.)"""
-    ids = sorted(set(ctx.get("inbound_ids") or []) | _fbt_open_ids() | _fbt_seed_ids())
+    open_ids, done_ids = _fbt_d1_ids()
+    ids = sorted(set(ctx.get("inbound_ids") or []) | open_ids | (_fbt_seed_ids() - done_ids))
     for i in range(0, len(ids), 20):
         d = tts("GET", "/fbt/202409/inbound_orders", {"ids": ",".join(ids[i:i + 20])})
         for io in d.get("inbound_orders") or []:
