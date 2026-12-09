@@ -362,7 +362,7 @@ async function query(db, body, cols) {
   // FBT 입고 지도: 입고 주문(IBR) + 창고 + 재고 변동 중 입고분만 (IBR × 창고 × 상품) 합산. 읽기 전용.
   if (op === "fbt_map") {
     const parse = (x) => { try { return JSON.parse(x.data); } catch { return null; } };
-    const [o, w, r] = await db.batch([
+    const [o, w, r, ...rest] = await db.batch([
       db.prepare("SELECT data, updated_at FROM api_rows WHERE dataset = 'fbt_inbound_orders' ORDER BY date, key"),
       db.prepare("SELECT data FROM api_rows WHERE dataset = 'fbt_warehouses' ORDER BY key"),
       // 키 = create_time|창고|상품|주문ID|수량 → 입고 주문(IBR) 행만 골라 JSON을 푼다
@@ -372,7 +372,22 @@ async function query(db, body, cols) {
           MIN(json_extract(data, '$.create_time')) AS first_at, MAX(json_extract(data, '$.create_time')) AS last_at
         FROM api_rows WHERE dataset = 'fbt_inventory_records' AND key LIKE '%|IBR%'
         GROUP BY 1, 2, 3, 4`),
+      // 현재 재고: 가장 최근 날짜의 스냅샷을 상품별로 합친다 (창고 전체 합)
+      db.prepare(`SELECT json_extract(data, '$.goods.id') AS goods, MAX(json_extract(data, '$.goods.name')) AS name,
+          MAX(json_extract(data, '$.goods.reference_code')) AS code,
+          SUM(json_extract(data, '$.on_hand_detail.available_quantity')) AS available,
+          SUM(json_extract(data, '$.on_hand_detail.reserved_quantity')) AS reserved,
+          SUM(json_extract(data, '$.on_hand_detail.unfulfillable_quantity')) AS unfulfillable,
+          SUM(json_extract(data, '$.in_transit_quantity')) AS in_transit, MAX(date) AS date
+        FROM api_rows WHERE dataset = 'fbt_inventory'
+          AND date = (SELECT MAX(date) FROM api_rows WHERE dataset = 'fbt_inventory') GROUP BY 1`),
+      // 판매 속도: 최근 15일의 출고(주문) 수량을 상품×날짜로
+      db.prepare(`SELECT json_extract(data, '$.goods.id') AS goods, date, -SUM(json_extract(data, '$.changed_quantity')) AS qty
+        FROM api_rows WHERE dataset = 'fbt_inventory_records' AND date >= date('now', '-16 days')
+          AND json_extract(data, '$.order.type') = 'CONSIGN_ORDER' GROUP BY 1, 2`),
+      db.prepare("SELECT MAX(synced_at) AS t FROM api_sync WHERE dataset IN ('fbt_inventory', 'fbt_inventory_live')"),
     ]);
+    const [inv, sold, invSync] = rest;
     const orders = (o.results || []).map((x) => {
       const d = parse(x);
       if (!d) return null;
@@ -382,6 +397,8 @@ async function query(db, body, cols) {
     }).filter(Boolean);
     const sync = await db.prepare("SELECT MAX(synced_at) AS t FROM api_sync WHERE dataset LIKE 'fbt_%'").first();
     return json({ orders, warehouses: (w.results || []).map(parse).filter(Boolean), receipts: r.results || [],
+      inventory: inv.results || [], sales: sold.results || [],
+      inventory_synced_at: ((invSync.results || [])[0] || {}).t || null,
       synced_at: (sync && sync.t) || null });
   }
   if (op === "retainers") {

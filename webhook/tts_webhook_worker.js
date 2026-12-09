@@ -356,12 +356,35 @@ async function syncFbt(env, minGapSec = 0) {
     for (const io of (d.data || {}).inbound_orders || []) orders.push({ k: String(io.id), d: laDate(io.create_time), j: pyJson(io) });
   }
   const ordWritten = await upsertRows(env.DATA, "fbt_inbound_orders", orders, 5);
+  // 3) 현재 재고 스냅샷 (창고×상품). 하루 한 번 적재와 같은 키(오늘 날짜|창고|상품)를 덮어써서 오늘 치가 최신으로 유지된다.
+  const today = laDate(now), inv = [];
+  let invErr = null;
+  for (let t = "", n = 0; n < 30; n++) {
+    const q = { page_size: "100" };
+    if (t) q.page_token = t;
+    const d = await tts(env, "POST", "/fbt/202408/inventory/search", q, {});
+    if (!d || d.code !== 0) { invErr = `inventory ${d && d.code}`; break; }
+    for (const it of (d.data || {}).inventory || []) {
+      const gid = (it.goods || {}).id;
+      if (gid) inv.push({ k: `${today}|${it.fbt_warehouse_id}|${gid}`, d: today, j: pyJson(it) });
+    }
+    const nt = (d.data || {}).next_page_token || "";
+    if (!nt || nt === t) break;
+    t = nt;
+  }
+  const invWritten = invErr ? 0 : await upsertRows(env.DATA, "fbt_inventory", inv, 50);
+  if (!invErr && inv.length) {
+    await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_inventory_live', ?, ?, ?, ?)")
+      .bind(today, today, inv.length, now).run();
+  }
+  error = error || invErr;
   // 지도의 "데이터 갱신" 시각 (조회 자체가 실패했으면 갱신하지 않는다)
   if (!error) {
     await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_live', ?, ?, ?, ?)")
       .bind(laDate(from), laDate(now), recs.length, now).run();
   }
-  const out = { from, pages: pages + 1, records: recs.length, records_written: recWritten, orders: orders.length, orders_written: ordWritten, error };
+  const out = { from, pages: pages + 1, records: recs.length, records_written: recWritten, orders: orders.length, orders_written: ordWritten,
+    inventory: inv.length, inventory_written: invWritten, error };
   console.log("fbt sync", JSON.stringify(out));
   return out;
 }
