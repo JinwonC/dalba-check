@@ -317,6 +317,45 @@ async function upsertRows(db, dataset, rows, size) {
   return written;
 }
 
+// 틱톡샵 상품 대표 이미지 (상품 × SKU). 아직 저장되지 않은 상품만 한 번에 20개씩 채운다 — 상세 조회가 상품당 1회라서.
+async function syncProductImages(env) {
+  const have = new Set();
+  const ex = await env.DATA.prepare("SELECT key FROM api_rows WHERE dataset = 'product_images'").all();
+  for (const r of ex.results || []) have.add(String(r.key).split("|")[0]);
+  const ids = [];
+  let error = null, total = 0;
+  for (const path of ["/product/202502/products/search", "/product/202309/products/search"]) {
+    error = null;
+    for (let t = "", n = 0; n < 10; n++) {
+      const q = { page_size: "100" };
+      if (t) q.page_token = t;
+      const d = await tts(env, "POST", path, q, { status: "ACTIVATE" });
+      if (!d || d.code !== 0) { error = `products ${d && d.code}`; break; }
+      for (const p of (d.data || {}).products || []) { total++; if (p.id && !have.has(String(p.id))) ids.push(String(p.id)); }
+      const nt = (d.data || {}).next_page_token || "";
+      if (!nt || nt === t) break;
+      t = nt;
+    }
+    if (!error) break;
+  }
+  const pick = (im) => (im && ((im.thumb_urls || [])[0] || (im.urls || [])[0])) || "";
+  const rows = [];
+  let fetched = 0;
+  for (const id of ids.slice(0, 20)) {
+    const d = await tts(env, "GET", `/product/202309/products/${id}`);
+    if (!d || d.code !== 0) { error = error || `product ${d && d.code}`; continue; }
+    fetched++;
+    const p = d.data || {}, main = pick((p.main_images || [])[0]);
+    const skus = (p.skus || []).length ? p.skus : [{ id: "0" }];
+    for (const s of skus) {
+      const own = pick((s.sales_attributes || []).map((a) => a.sku_img).find((x) => x && ((x.urls || []).length || (x.thumb_urls || []).length)));
+      rows.push({ k: `${id}|${s.id}`, d: null, j: JSON.stringify({ product_id: id, title: p.title || "", sku_id: String(s.id), seller_sku: s.seller_sku || "", image: own || main }) });
+    }
+  }
+  const written = rows.length ? await upsertRows(env.DATA, "product_images", rows, 50) : 0;
+  return { products: total, missing: ids.length, fetched, written, error };
+}
+
 async function syncFbt(env, minGapSec = 0) {
   if (!env.DATA || !env.TTS_REFRESH_TOKEN || !env.TTS_SHOP_CIPHER) return { skipped: "no_config" };
   const now = Math.floor(Date.now() / 1000);
@@ -383,8 +422,11 @@ async function syncFbt(env, minGapSec = 0) {
     await env.DATA.prepare("INSERT OR REPLACE INTO api_sync (dataset, date_from, date_to, rows, synced_at) VALUES ('fbt_live', ?, ?, ?, ?)")
       .bind(laDate(from), laDate(now), recs.length, now).run();
   }
+  // 4) 상품 이미지 (실패해도 나머지 동기화 결과에는 영향 없음)
+  let images = null;
+  try { images = await syncProductImages(env); } catch (e) { images = { error: String(e && e.message) }; }
   const out = { from, pages: pages + 1, records: recs.length, records_written: recWritten, orders: orders.length, orders_written: ordWritten,
-    inventory: inv.length, inventory_written: invWritten, error };
+    inventory: inv.length, inventory_written: invWritten, images, error };
   console.log("fbt sync", JSON.stringify(out));
   return out;
 }

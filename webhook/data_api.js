@@ -366,7 +366,26 @@ async function query(db, body, cols) {
         AND date = (SELECT MAX(date) FROM api_rows WHERE dataset = 'hanjin_inventory') ORDER BY key`).all();
     const sync = await db.prepare("SELECT synced_at AS t FROM api_sync WHERE dataset = 'hanjin_inventory'").first();
     const rows = (r.results || []).map((x) => { try { return JSON.parse(x.data); } catch { return null; } }).filter(Boolean);
-    return json({ rows, date: ((r.results || [])[0] || {}).date || null, synced_at: (sync && sync.t) || null });
+    // 틱톡샵 상품 이미지: 판매자 SKU가 바코드면 그대로, 아니면 FBT 상품의 SKU ID → 바코드(reference_code)로 잇는다
+    const images = {}, bySku = {};
+    const im = await db.prepare("SELECT data FROM api_rows WHERE dataset = 'product_images'").all();
+    for (const x of im.results || []) {
+      let p; try { p = JSON.parse(x.data); } catch { continue; }
+      if (!p || !p.image) continue;
+      bySku[p.sku_id] = p.image;
+      const ss = String(p.seller_sku || "").trim();
+      if (ss && !images[ss]) images[ss] = p.image;
+    }
+    const fi = await db.prepare(`SELECT data FROM api_rows WHERE dataset = 'fbt_inventory'
+        AND date = (SELECT MAX(date) FROM api_rows WHERE dataset = 'fbt_inventory')`).all();
+    for (const x of fi.results || []) {
+      let g; try { g = (JSON.parse(x.data) || {}).goods; } catch { continue; }
+      const ref = g && String(g.reference_code || "").trim();
+      if (!ref || images[ref]) continue;
+      const hit = (g.skus || []).map((k) => bySku[k.id]).find(Boolean);
+      if (hit) images[ref] = hit;
+    }
+    return json({ rows, images, date: ((r.results || [])[0] || {}).date || null, synced_at: (sync && sync.t) || null });
   }
   if (op === "fbt_map") {
     const parse = (x) => { try { return JSON.parse(x.data); } catch { return null; } };
