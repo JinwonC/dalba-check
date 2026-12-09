@@ -495,6 +495,12 @@ async function forward(env, evt, verified) {
   }
   const skip = String(env.SKIP_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (skip.includes(String(evt.type))) return "skipped_type";
+  // SEND_TYPES(쉼표 구분)가 있으면 그 종류만 슬랙으로. 파트너센터에서 새 웹훅을 켜도 슬랙이 도배되지 않게 한다
+  const sendOnly = String(env.SEND_TYPES || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (sendOnly.length && !sendOnly.includes(String(evt.type))) {
+    console.log("skipped_not_in_send_types", evt.type);
+    return "skipped_not_in_send_types";
+  }
   // 같은 건의 후속 단계 알림 줄이기 (예: 취소 '완료'는 '승인' 알림과 중복)
   const skipSt = String(env.SKIP_STATUSES || "").split(",").map((s) => s.trim()).filter(Boolean);
   const d = evt.data || {};
@@ -582,6 +588,7 @@ function health(env) {
     slack_fbt_url: !!String(env.SLACK_FBT_WEBHOOK_URL || "").trim(),
     verify_mode: env.VERIFY_MODE || "enforce",
     skip_types: env.SKIP_TYPES || "",
+    send_types: env.SEND_TYPES || "",
     cs_db: !!env.DB,
     data_db: !!env.DATA,
   };
