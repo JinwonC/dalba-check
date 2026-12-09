@@ -19,6 +19,7 @@
     { ko: "매출 분석기", en: "Sales analyzer", url: "https://project-zizml.vercel.app/why.html", host: "project-zizml.vercel.app" },
     { ko: "메일 아웃리치", en: "Email outreach", url: "https://dalba-outreach.vercel.app/index.html", host: "dalba-outreach.vercel.app" },
     { ko: "PM 트래커", en: "PM tracker", url: "https://price-scraper-3bee.vercel.app/", host: "price-scraper-3bee.vercel.app" },
+    { ko: "콘텐츠 데이터 - dalruva", en: "Content data - dalruva", url: "https://dalba-tiktok-dashboard.vercel.app/review", host: "dalba-tiktok-dashboard.vercel.app" },
     { ko: "물류 지도", en: "Logistics map", url: "https://dalba-fbt-map.vercel.app/", host: "dalba-fbt-map.vercel.app" },
   ];
 
