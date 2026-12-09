@@ -15,6 +15,7 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
   일자별 성과   shop_daily, product_daily, sku_daily, live_sessions, live_products(우리 계정 방송×제품)
   주문·CS       orders(고객 개인정보 제외), returns, cancellations
   정산          finance_statements, finance_transactions, finance_payments
+  제품×유입     product_source_daily (제품×일자, 셀러/제휴 × LIVE/VIDEO/상품카드 실제 값 — 셀러 센터와 일치)
   제품×채널     product_channel_daily (제품×일자×VIDEO/LIVE/PRODUCT_CARD, 셀러/제휴 구분)
   제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
   프로모션      promotions, coupons
@@ -216,6 +217,15 @@ def _daily_list(sink, days, path, list_key, id_field="id"):
 
 def ds_product_daily(sink, days, **_):
     _daily_list(sink, days, "/analytics/202509/shop_products/performance", "products")
+
+
+def ds_product_source_daily(sink, days, **_):
+    """제품×일자 유입별 성과(202611). 셀러 센터 제품 분석 화면과 같은 값:
+    seller_live / seller_video / seller_product_card / affiliate_live / affiliate_video / search / shop_tab / others / total."""
+    for day in days:
+        for it in paged("GET", "/analytics/202611/shop_products/performance", "products",
+                        {"start_date_ge": day, "end_date_lt": next_day(day), "currency": "USD"}):
+            sink.add(f"{day}|{it.get('id')}", day, it)
 
 
 def ds_sku_daily(sink, days, **_):
@@ -690,6 +700,7 @@ def ds_hanjin_inventory(sink, **_):
 DATASETS = [
     ("shop_daily", ds_shop_daily),
     ("product_daily", ds_product_daily),
+    ("product_source_daily", ds_product_source_daily),
     ("sku_daily", ds_sku_daily),
     ("live_sessions", ds_live_sessions),
     ("live_products", ds_live_products),
