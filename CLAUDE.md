@@ -52,6 +52,8 @@ TikTok Shop(US/DE) 데이터를 GitHub Actions로 매일 Google Sheets에 적재
 - **FBT 실시간 동기화**: Worker `syncFbt`가 FBT 웹훅이 올 때마다 + 매시 17분(cron)에 마지막 기록 이후의 `fbt_inventory_records`와 진행 중인 `fbt_inbound_orders` 상세를 다시 받는다 (키·JSON 형식은 `api_to_d1.py`와 동일). 점검: 서명한 POST `/report/fbt-sync`. 갱신 시각은 `api_sync`의 `fbt_live` 행.
 - **FBT 입고 주문**: 입고 주문 '목록' API가 없다. `fbt_inbound_orders`는 ① 조회 기간에 재고 변동이 있었던 IBR ② D1에 있는 미완료 IBR(매일 상태 갱신) ③ `fbt_inbound_ids.txt`에 적어 둔 IBR ④ 웹훅으로 들어온 IBR을 받는다. 아직 한 개도 입고되지 않은 새 IBR은 ③·④로만 들어온다. `fbt_inbound_ids.txt`에는 Seller Center 입고 주문 내보내기(2026-12-09)의 미취소 IBR 전체가 들어 있고, D1에 완료로 저장된 번호는 다시 받지 않는다.
 - **FBT 입고 지도** (별도 비공개 저장소 `JinwonC/dalba-fbt-map`, Vercel): `/data/query` `op:"fbt_map"` 한 번으로 입고 주문 + 창고 + (IBR × 창고 × 상품) 입고 합계를 받는다. XD 창고로 들어간 IBR도 재고 변동 기록에는 실제로 받은 FC와 IBR 번호가 남아 FC별 배분을 추적할 수 있다.
+- `product_channel_daily`: 제품×일자×콘텐츠 유형(VIDEO/LIVE/PRODUCT_CARD). `total`(상품 상세 분석 API) + `affiliate`(제휴 주문 합산) + `seller_est`(= total − affiliate, 추정값·음수 가능). 상품 상세 API 응답 자체에는 셀러/제휴 구분이 없다.
+- 2026-12-09 샵 재승인으로 제휴·프로모션 권한(34개 scope) 추가됨. 기존 refresh token도 그대로 유효.
 - 권한 없는 API(105005 등)는 경고만 남기고 넘어간다 → 새 권한이 토큰에 없으면 앱 재승인 후 `TOKENS_JSON` 갱신 필요.
 
 ## 반드시 지킬 규칙 (모두 실제 사고에서 나온 것)

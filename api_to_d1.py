@@ -15,6 +15,7 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
   일자별 성과   shop_daily, product_daily, sku_daily, live_sessions
   주문·CS       orders(고객 개인정보 제외), returns, cancellations
   정산          finance_statements, finance_transactions, finance_payments
+  제품×채널     product_channel_daily (제품×일자×VIDEO/LIVE/PRODUCT_CARD, 셀러/제휴 구분)
   제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
   프로모션      promotions, coupons
   물류·재고     warehouses, fbt_warehouses, fbt_inventory(일자별 스냅샷), fbt_inventory_records, fbt_inbound_orders, shops
@@ -313,11 +314,101 @@ def ds_finance_payments(sink, t0, t1, **_):
 
 
 # ───────── 데이터셋: 제휴 ─────────
-def ds_affiliate_orders(sink, t0, t1, **_):
+def _amt(x) -> float:
+    try:
+        return float((x or {}).get("amount") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# 제휴 주문의 content_type → 분석 API의 콘텐츠 유형 (VIDEO/LIVE 외 쇼케이스·링크 공유 등은 상품카드로 본다)
+def _af_channel(ct) -> str:
+    return ct if ct in ("VIDEO", "LIVE") else "PRODUCT_CARD"
+
+
+def _af_add(agg: dict, o: dict):
+    """제휴 주문 한 건을 (일자, 상품, 콘텐츠 유형)별 합계에 더한다."""
+    day = la_date(o.get("create_time"))
+    for sk in o.get("skus") or []:
+        q = int(sk.get("quantity") or 0)
+        x = agg.setdefault((day, str(sk.get("product_id")), _af_channel(sk.get("content_type"))),
+                           {"units": 0, "gmv": 0.0, "commission_base": 0.0, "est_commission": 0.0, "order_lines": 0})
+        x["units"] += q
+        x["gmv"] += _amt(sk.get("price")) * q
+        x["commission_base"] += _amt(sk.get("estimated_commission_base"))
+        x["est_commission"] += _amt(sk.get("estimated_paid_commission"))
+        x["order_lines"] += 1
+
+
+def _af_orders(t0, t1):
     for a, b in _time_windows(t0, t1):
-        for o in paged("POST", "/affiliate_seller/202410/orders/search", "orders", None,
-                       {"create_time_ge": a, "create_time_lt": b}):
-            sink.add(str(o.get("id")), la_date(o.get("create_time")), o)
+        yield from paged("POST", "/affiliate_seller/202410/orders/search", "orders", None,
+                         {"create_time_ge": a, "create_time_lt": b})
+
+
+def ds_affiliate_orders(sink, t0, t1, ctx, **_):
+    agg = {}
+    for o in _af_orders(t0, t1):
+        sink.add(str(o.get("id")), la_date(o.get("create_time")), o)
+        _af_add(agg, o)
+    ctx["af_agg"] = agg          # product_channel_daily 에서 재사용
+
+
+def ds_product_channel_daily(sink, days, d0, d1, ctx, **_):
+    """제품 × 일자 × 콘텐츠 유형(VIDEO/LIVE/PRODUCT_CARD) 성과 + 셀러/제휴 구분.
+
+    total     = 상품 상세 분석 API의 콘텐츠 유형별 판매·트래픽 (셀러+제휴 합)
+    affiliate = 제휴 주문 API를 주문 생성일(LA)·상품·콘텐츠 유형으로 합산
+    seller    = total - affiliate (추정값). 두 API의 집계 기준(귀속 방식, 금액 기준)이 달라 정확히 맞지 않는다.
+                12/4~12/5 검증에서 479행 중 31행이 음수였다 → 합산해서 볼 때만 쓰고, 행 단위로는 total/affiliate 원값을 쓴다.
+    """
+    agg = ctx.get("af_agg")
+    if agg is None or not any(k[0] == days[0] for k in agg):     # 제휴 주문 단계를 안 돌렸거나 기간이 다르면 직접 받는다
+        agg = {}
+        for o in _af_orders(la_ts(days[0]), la_ts(next_day(days[-1]))):
+            _af_add(agg, o)
+    want = set(days)
+    # 기간 안에 움직임이 있었던 상품 (목록 API 한 번) + 제휴 주문에만 있는 상품
+    pids = {str(p.get("id")) for p in paged("GET", "/analytics/202509/shop_products/performance", "products",
+                                            {"start_date_ge": d0, "end_date_lt": next_day(d1), "currency": "USD",
+                                             "sort_field": "gmv", "sort_order": "DESC"}) if p.get("id")}
+    pids |= {k[1] for k in agg if k[0] in want}
+    for pid in sorted(pids):
+        a = d0
+        while a <= d1:                                            # 상세 API는 한 번에 30일까지
+            b = min((datetime.strptime(a, "%Y-%m-%d") + timedelta(days=29)).strftime("%Y-%m-%d"), d1)
+            d = tts("GET", f"/analytics/202509/shop_products/{pid}/performance",
+                    {"start_date_ge": a, "end_date_lt": next_day(b), "granularity": "1D", "currency": "USD"})
+            seen = set()
+            for iv in (d.get("performance") or {}).get("intervals") or []:
+                day = iv.get("start_date")
+                if day not in want:
+                    continue
+                tr = {x.get("content_type"): x.get("traffic") or {} for x in (iv.get("traffic") or {}).get("breakdowns") or []}
+                for x in (iv.get("sales") or {}).get("breakdowns") or []:
+                    ch, sales = x.get("content_type"), x.get("sales") or {}
+                    af = agg.get((day, pid, ch))
+                    t = tr.get(ch) or {}
+                    if not (af or sales.get("items_sold") or _amt(sales.get("gmv")) or t.get("impressions") or t.get("page_views")):
+                        continue
+                    seen.add((day, ch))
+                    sink.add(f"{day}|{pid}|{ch}", day, _channel_row(pid, day, ch, sales, t, af))
+            for (day, p2, ch), af in agg.items():                 # 분석 API엔 없고 제휴 주문만 있는 조합
+                if p2 == pid and a <= day <= b and day in want and (day, ch) not in seen:
+                    sink.add(f"{day}|{pid}|{ch}", day, _channel_row(pid, day, ch, {}, {}, af))
+            a = next_day(b)
+            time.sleep(0.1)
+
+
+def _channel_row(pid, day, ch, sales, traffic, af):
+    tg, ti = round(_amt(sales.get("gmv")), 2), int(sales.get("items_sold") or 0)
+    af = af or {"units": 0, "gmv": 0.0, "commission_base": 0.0, "est_commission": 0.0, "order_lines": 0}
+    afr = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in af.items()}
+    return {"product_id": pid, "date": day, "content_type": ch,
+            "total": {"gmv": tg, "items_sold": ti, "avg_customers": sales.get("avg_customers") or 0},
+            "traffic": traffic,
+            "affiliate": afr,
+            "seller_est": {"units": ti - afr["units"], "gmv": round(tg - afr["gmv"], 2)}}
 
 
 def ds_sample_applications(sink, **_):
@@ -484,6 +575,7 @@ DATASETS = [
     ("sku_daily", ds_sku_daily),
     ("live_sessions", ds_live_sessions),
     ("affiliate_orders", ds_affiliate_orders),
+    ("product_channel_daily", ds_product_channel_daily),
     ("sample_applications", ds_sample_applications),
     ("target_collaborations", ds_target_collaborations),
     ("open_collaborations", ds_open_collaborations),
