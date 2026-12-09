@@ -5,7 +5,7 @@
 다른 사이트에 메뉴를 넣으려면 HTML의 `<head>`에 한 줄을 추가한다.
 
 ```html
-<script src="https://dalba-hub.vercel.app/nav.js" defer></script>
+<script src="https://dalring.vercel.app/nav.js" defer></script>
 ```
 
 메뉴 항목을 추가하거나 주소를 바꾸려면 `nav.js`의 `TOOLS`만 고치면 된다. 모든 사이트가 다음 접속부터 바뀐 메뉴를 쓴다.

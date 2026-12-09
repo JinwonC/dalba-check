@@ -2,7 +2,7 @@
  * d'AlRing shared top menu (the one site name for all d'Alba tools).
  *
  * Add this one line to any d'Alba tool and the same menu appears at the top:
- *   <script src="https://dalba-hub.vercel.app/nav.js" defer></script>
+ *   <script src="https://dalring.vercel.app/nav.js" defer></script>  (the older dalba-hub.vercel.app address still works)
  *
  * To add, rename or re-point a menu item, edit TOOLS below. Every site picks
  * up the change on its next page load.
@@ -11,7 +11,7 @@
   if (window.__dalbaNav || window.top !== window.self) return;
   window.__dalbaNav = true;
 
-  var HUB = "https://dalba-hub.vercel.app/";
+  var HUB = "https://dalring.vercel.app/";
   var TOOLS = [
     { ko: "계약 관리", en: "Contracts", url: "https://dalba-creator-contracts.vercel.app/", host: "dalba-creator-contracts.vercel.app", alt: "dalba-contracts.vercel.app", not: "/uploads" },
     { ko: "Marketing Cost", en: "Marketing Cost", url: "https://dalba-creator-contracts.vercel.app/uploads", host: "dalba-creator-contracts.vercel.app", alt: "dalba-contracts.vercel.app", path: "/uploads" },
