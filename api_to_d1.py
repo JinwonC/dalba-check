@@ -14,7 +14,8 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
 데이터셋 (D1 api_rows.dataset):
   일자별 성과   shop_daily, product_daily, sku_daily, live_sessions, live_products(우리 계정 방송×제품)
   주문·CS       orders(고객 개인정보 제외), returns, cancellations
-  정산          finance_statements, finance_transactions, finance_payments
+  정산          finance_statements, finance_transactions, finance_payments, finance_unsettled(미정산 스냅샷), finance_withdrawals
+  기타          sku_source_daily(202611), shop_hourly(최근 7일만 조회 가능), products(카탈로그)
   제품×유입     product_source_daily (제품×일자, 셀러/제휴 × LIVE/VIDEO/상품카드 실제 값 — 셀러 센터와 일치)
   제품×채널     product_channel_daily (제품×일자×VIDEO/LIVE/PRODUCT_CARD, 셀러/제휴 구분)
   제휴          affiliate_orders, sample_applications, target_collaborations, open_collaborations
@@ -341,6 +342,48 @@ def ds_finance_payments(sink, t0, t1, **_):
     for p in paged("GET", "/finance/202309/payments", "payments",
                    {"create_time_ge": t0, "create_time_lt": t1, "sort_field": "create_time"}):
         sink.add(str(p.get("id")), la_date(p.get("create_time")), p)
+
+
+def ds_finance_unsettled(sink, **_):
+    """아직 정산 안 된 주문별 예상 정산액. 오늘 시점 스냅샷 → seen_date 가 가장 최근인 행만 '현재 미정산'."""
+    today = datetime.now(LA).strftime("%Y-%m-%d")
+    for t in paged("GET", "/finance/202507/orders/unsettled", "transactions",
+                   {"sort_field": "order_create_time"}):
+        sink.add(str(t.get("id")), la_date(t.get("order_create_time")), {**t, "seen_date": today})
+
+
+def ds_finance_withdrawals(sink, **_):
+    """출금·정산 입금 등 잔액 이동 내역 (전체)."""
+    for w in paged("GET", "/finance/202309/withdrawals", "withdrawals",
+                   {"types": "WITHDRAW,SETTLE,TRANSFER,REVERSE"}):
+        sink.add(str(w.get("id")), la_date(w.get("create_time")), w)
+
+
+def ds_products(sink, **_):
+    """제품 카탈로그 (제품·SKU·심사 상태·창고별 재고)."""
+    for pr in paged("POST", "/product/202502/products/search", "products", None, {}, page_size=100):
+        sink.add(str(pr.get("id")), None, pr)
+
+
+def ds_shop_hourly(sink, days, **_):
+    """시간대별 샵 성과. API가 최근 7일만 허용(28001022) → 그보다 오래된 날짜는 건너뛴다."""
+    for day in days:
+        try:
+            d = tts("GET", f"/analytics/202510/shop/performance/{day}/performance_per_hour", {"currency": "USD"})
+        except ApiFail as e:
+            if "28001022" in str(e):
+                continue
+            raise
+        for iv in (d.get("performance") or {}).get("intervals") or []:
+            sink.add(f"{day}|{int(iv.get('index') or 0):02d}", day, {**iv, "date": day})
+
+
+def ds_sku_source_daily(sink, days, **_):
+    """SKU×일자 성과(202611, 셀러 센터 By SKU 화면)."""
+    for day in days:
+        for it in paged("GET", "/analytics/202611/shop_skus/performance", "skus",
+                        {"start_date_ge": day, "end_date_lt": next_day(day), "currency": "USD"}):
+            sink.add(f"{day}|{it.get('sku_id') or it.get('id')}", day, it)
 
 
 # ───────── 데이터셋: 제휴 ─────────
@@ -701,6 +744,9 @@ DATASETS = [
     ("shop_daily", ds_shop_daily),
     ("product_daily", ds_product_daily),
     ("product_source_daily", ds_product_source_daily),
+    ("sku_source_daily", ds_sku_source_daily),
+    ("shop_hourly", ds_shop_hourly),
+    ("products", ds_products),
     ("sku_daily", ds_sku_daily),
     ("live_sessions", ds_live_sessions),
     ("live_products", ds_live_products),
@@ -727,6 +773,8 @@ DATASETS = [
     ("finance_statements", ds_finance_statements),
     ("finance_transactions", ds_finance_transactions),
     ("finance_payments", ds_finance_payments),
+    ("finance_unsettled", ds_finance_unsettled),
+    ("finance_withdrawals", ds_finance_withdrawals),
     ("orders", ds_orders),
 ]
 
