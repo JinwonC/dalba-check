@@ -1,7 +1,7 @@
 import "./globals.css";
 import Shell from "./nav";
 
-export const metadata = { title: "콘텐츠 데이터 - dalruva", robots: { index: false, follow: false } };
+export const metadata = { title: "콘텐츠 피드백", robots: { index: false, follow: false } };
 
 export default function RootLayout({ children }) {
   return (
