@@ -412,9 +412,15 @@ def _channel_row(pid, day, ch, sales, traffic, af):
 
 
 def ds_sample_applications(sink, **_):
-    for s in paged("POST", "/affiliate_seller/202508/sample_applications/search", "sample_applications",
-                   None, {}, page_size=50):
-        sink.add(str(s.get("id")), None, s)
+    # API가 최신 10,000건까지만 조회 허용(98001004) → 한도에 닿으면 거기까지 받은 것으로 정상 종료
+    try:
+        for s in paged("POST", "/affiliate_seller/202508/sample_applications/search", "sample_applications",
+                       None, {}, page_size=50):
+            sink.add(str(s.get("id")), None, s)
+    except ApiFail as e:
+        if "98001004" not in str(e):
+            raise
+        print("  ℹ️ sample_applications: API 한도(최신 10,000건)까지 수집")
 
 
 def ds_target_collaborations(sink, **_):
