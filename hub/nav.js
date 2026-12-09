@@ -1,5 +1,5 @@
 /*
- * d'Alba shared top menu.
+ * d'AlRing shared top menu (the one site name for all d'Alba tools).
  *
  * Add this one line to any d'Alba tool and the same menu appears at the top:
  *   <script src="https://dalba-hub.vercel.app/nav.js" defer></script>
@@ -52,14 +52,14 @@
       "a{color:#cfcdc4;text-decoration:none;padding:7px 12px;border-radius:999px;flex:none}" +
       "a:hover{color:#fff;background:rgba(255,255,255,.1)}" +
       "a.on{background:#f2c029;color:#141414}" +
-      "a.home{color:#fff;font-weight:800;letter-spacing:-.01em;padding-left:4px;margin-right:6px}" +
+      "a.home{color:#fff;font:500 19px/1 Georgia,'Times New Roman',serif;letter-spacing:-.01em;padding-left:4px;margin-right:6px}" +
       "a.home:hover{background:none;color:#f2c029}";
-    var html = '<a class="home" href="' + HUB + '">d\'Alba</a>';
+    var html = '<a class="home" href="' + HUB + '">d\'AlRing</a>';
     for (var i = 0; i < TOOLS.length; i++) {
       var t = TOOLS[i];
       html += '<a href="' + t.url + '"' + (on(t) ? ' class="on" aria-current="page"' : "") + ">" + (l === "en" ? t.en : t.ko) + "</a>";
     }
-    root.innerHTML = "<style>" + css + '</style><nav class="bar" aria-label="d\'Alba tools">' + html + "</nav>";
+    root.innerHTML = "<style>" + css + '</style><nav class="bar" aria-label="d\'AlRing">' + html + "</nav>";
     document.body.insertBefore(host, document.body.firstChild);
   }
 

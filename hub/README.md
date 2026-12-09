@@ -1,4 +1,4 @@
-# d'Alba hub
+# d'AlRing hub (d'Alba tools)
 
 대문 페이지(`index.html`)와 모든 d'Alba 사이트에 공통으로 들어가는 상단 메뉴(`nav.js`).
 

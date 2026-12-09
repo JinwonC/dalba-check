@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>d'Alba 크리에이터 툴</title>
+<title>d'AlRing</title>
+<link rel="icon" href="/logo.png">
 <style>
 :root{--ink:#141414;--yellow:#f2c029;--wash:#fbefc4;--line:#e3e1d8;--muted:#6f6c62;--bg:#f9f9f7}
 *{box-sizing:border-box}
@@ -13,6 +14,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-ap
 .hero{background:var(--yellow);border-radius:14px;padding:30px 28px 26px;margin-bottom:18px}
 .kicker{margin:0;font-size:12px;font-weight:700;letter-spacing:.14em}
 h1{margin:8px 0 8px;font-size:clamp(32px,6.5vw,52px);font-weight:800;letter-spacing:-.035em;line-height:1.04}
+.logo{display:block;height:auto;width:min(100%,360px)}
 .hero p{margin:0;max-width:56ch;font-size:16px}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
 a.card{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;text-decoration:none;color:inherit;min-height:190px}
@@ -37,8 +39,8 @@ a.card:hover .go{background:var(--yellow);color:var(--ink)}
 <div class="wrap">
   <header class="hero">
     <div class="lang" role="group" aria-label="Language"><button type="button" data-l="ko">한국어</button><button type="button" data-l="en">English</button></div>
-    <p class="kicker" data-ko="D'ALBA · 크리에이터 파트너십" data-en="D'ALBA · CREATOR PARTNERSHIPS"></p>
-    <h1 data-ko="크리에이터 툴" data-en="Creator tools"></h1>
+    <p class="kicker" data-ko="D'ALBA · 크리에이터 툴" data-en="D'ALBA · CREATOR TOOLS"></p>
+    <h1><img class="logo" src="/logo.png" alt="d'AlRing piedmont" width="948" height="302"></h1>
     <p data-ko="크리에이터 업무에 쓰는 사이트를 한곳에 모았습니다. 어느 사이트에서든 맨 위 검은 메뉴로 서로 오갈 수 있습니다." data-en="All the sites we use for creator work, in one place. On any of them, the black menu at the top takes you to the others."></p>
   </header>
   <main class="grid">
@@ -92,7 +94,7 @@ a.card:hover .go{background:var(--yellow);color:var(--ink)}
   function get() { var m = document.cookie.match(/(?:^|; )dalba_lang=(\w+)/); return m && m[1] === "en" ? "en" : "ko"; }
   function apply(l) {
     document.documentElement.lang = l;
-    document.title = l === "en" ? "d'Alba creator tools" : "d'Alba 크리에이터 툴";
+    document.title = "d'AlRing";
     document.querySelectorAll("[data-ko]").forEach(function (el) { el.textContent = el.getAttribute("data-" + l); });
     document.querySelectorAll(".lang button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-l") === l)); });
   }
