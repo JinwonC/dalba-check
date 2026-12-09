@@ -12,7 +12,7 @@ API 응답을 거의 그대로(JSON) 데이터셋별로 저장한다. 웹 대시
   python api_to_d1.py 7 --skip orders
 
 데이터셋 (D1 api_rows.dataset):
-  일자별 성과   shop_daily, product_daily, sku_daily, live_sessions
+  일자별 성과   shop_daily, product_daily, sku_daily, live_sessions, live_products(우리 계정 방송×제품)
   주문·CS       orders(고객 개인정보 제외), returns, cancellations
   정산          finance_statements, finance_transactions, finance_payments
   제품×채널     product_channel_daily (제품×일자×VIDEO/LIVE/PRODUCT_CARD, 셀러/제휴 구분)
@@ -228,6 +228,24 @@ def ds_live_sessions(sink, days, **_):
                         {"start_date_ge": day, "end_date_lt": next_day(day), "currency": "USD",
                          "sort_field": "gmv", "sort_order": "DESC"}):
             sink.add(str(it.get("id")), day, it)
+
+
+def ds_live_products(sink, days, **_):
+    """우리 계정(공식·마케팅) 라이브 방송 × 제품 성과. 제휴 크리에이터 방송은 API가 빈 값을 준다.
+    금액(direct_gmv)은 '방송에서 직접 결제된 주문' 기준이라 live_sessions 의 gmv 보다 작다."""
+    for day in days:
+        for acct in ("OFFICIAL_ACCOUNTS", "MARKETING_ACCOUNTS"):
+            for lv in paged("GET", "/analytics/202509/shop_lives/performance", "live_stream_sessions",
+                            {"start_date_ge": day, "end_date_lt": next_day(day), "currency": "USD",
+                             "account_type": acct}):
+                lid = str(lv.get("id"))
+                d = tts("GET", f"/analytics/202512/shop/{lid}/products_performance", {"currency": "USD"})
+                for pr in d.get("products") or []:
+                    sink.add(f"{lid}|{pr.get('id')}", la_date(lv.get("start_time")) or day,
+                             {**pr, "live_id": lid, "username": lv.get("username"),
+                              "start_time": lv.get("start_time"), "end_time": lv.get("end_time"),
+                              "title": lv.get("title"), "account_type": acct})
+                time.sleep(0.15)
 
 
 # ───────── 데이터셋: 주문·반품·취소 (시간 범위) ─────────
@@ -674,6 +692,7 @@ DATASETS = [
     ("product_daily", ds_product_daily),
     ("sku_daily", ds_sku_daily),
     ("live_sessions", ds_live_sessions),
+    ("live_products", ds_live_products),
     ("affiliate_orders", ds_affiliate_orders),
     ("product_channel_daily", ds_product_channel_daily),
     ("sample_applications", ds_sample_applications),
