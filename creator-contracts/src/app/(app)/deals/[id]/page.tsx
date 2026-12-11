@@ -127,7 +127,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
       <div className="page-head">
         <div>
           <h1>
-            @{f.handle} {isLive(f) && <span className="kind-tag">LIVE</span>} {inv && <span className="kind-tag kind-inv">INVOICE</span>}
+            @{f.handle} {isLive(f) && <span className="kind-tag">LIVE</span>} {inv && <span className="kind-tag kind-inv">INVOICE</span>} {f.challenge && <span className="kind-tag">CHALLENGE</span>}
           </h1>
           <p className="muted">
             {money(payAmount(deal), f.currency)}

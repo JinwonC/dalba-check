@@ -10,7 +10,7 @@ import { cleanUrl } from "@/lib/url-check";
 import { REQUEST_KINDS, requestText } from "@/lib/request-text";
 import { appendRequestRow, sheetConfigured } from "@/lib/sheets";
 import { removePrefix, writeBytes } from "@/lib/store";
-import { ensureCreator, homePath, resetCreatorCode } from "@/lib/creators";
+import { ensureCreator, handleKey, homePath, resetCreatorCode } from "@/lib/creators";
 import { notifyCreator } from "@/lib/notify";
 import { origin } from "@/lib/url";
 import { after } from "next/server";
@@ -58,10 +58,13 @@ function cleanFields(input: Partial<Fields>): Fields {
   }
   if (invoiceOnly) {
     // Only what the invoice shows; products and video counts are optional.
+    const challenge = input.challenge === true;
+    if (challenge) items.length = 0;
     return {
       ...d,
       kind,
       invoiceOnly,
+      ...(challenge ? { challenge } : {}),
       handle,
       talentName: str(input.talentName, 120) || handle,
       creatorEmail: str(input.creatorEmail, 200),
@@ -175,6 +178,40 @@ export async function saveDeal(id: string | null, rawFields: Partial<Fields>, ra
   }
   revalidatePath("/");
   redirect(`/deals/${dealId}`);
+}
+
+/** "1. @name" lines or a comma list to handles: no numbering, no "@", no repeats. */
+function parseHandles(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(raw || "").slice(0, 20000).split(/[\n,]/)) {
+    const h = part.replace(/^\s*\d+\s*[.)]\s*/, "").trim().replace(/^@+/, "").trim();
+    if (!h || seen.has(h.toLowerCase())) continue;
+    seen.add(h.toLowerCase());
+    out.push(h);
+  }
+  return out;
+}
+
+/** The same invoice for several creators: one invoice-only deal per handle, all in one campaign. */
+export async function saveInvoicesBulk(rawFields: Partial<Fields>, rawHandles: string, send: boolean, rawCampaign = ""): Promise<SaveResult> {
+  const user = await requireUser();
+  const { t } = await getT();
+  const handles = parseHandles(rawHandles);
+  if (!handles.length) return { error: t("Enter the creator's TikTok handle.") };
+  if (handles.length > 100) return { error: t("Up to 100 creators at a time.") };
+  const bad = handles.filter((h) => !handleKey(h));
+  if (bad.length) return { error: t("These are not TikTok handles (letters, numbers, dots and underscores only): {list}", { list: bad.join(", ") }) };
+  const base = cleanFields({ ...rawFields, invoiceOnly: true, handle: handles[0], talentName: "", creatorEmail: "" });
+  if (base.kind === "live") return { error: t("Several creators at once works for invoices only.") };
+  if (send) {
+    const miss = missingForSend(base, []);
+    if (miss.length) return { error: t("Before creating the link, fill in: {list}.", { list: miss.map((m) => t(m)).join(", ") }) };
+  }
+  const campaign = await existingCampaign(rawCampaign);
+  for (const h of handles) await createDeal(user.name, user.email, { ...base, handle: h, talentName: h }, [], send, campaign);
+  revalidatePath("/");
+  redirect("/");
 }
 
 async function change(id: string, fn: (d: Deal) => { error: string } | { event: string; detail?: string }) {

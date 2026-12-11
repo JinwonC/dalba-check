@@ -354,7 +354,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       )}
                       {d.fields.invoiceOnly && (
                         <div className="small" style={{ marginTop: 4 }}>
-                          <span className="kind-tag kind-inv">INVOICE</span>
+                          <span className="kind-tag kind-inv">INVOICE</span>{d.fields.challenge && <> <span className="kind-tag">CHALLENGE</span></>}
                         </div>
                       )}
                       {isLive(d.fields) ? (

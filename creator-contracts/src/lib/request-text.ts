@@ -20,7 +20,7 @@ export function contractMonths(f: Fields): string {
 
 export function requestText(f: Fields, opts: { purpose: string; expected?: string; videos?: string[] }): string {
   if (f.invoiceOnly) {
-    const out = [`${isLive(f) ? "라이브 " : ""}인보이스 송금 1건 요청`, "", `1. ${f.handle} ${termsLine(f)} | 추진 목적 및 기대효과: ${opts.purpose.trim() || "-"}`];
+    const out = [`${isLive(f) ? "라이브 " : f.challenge ? "챌린지 " : ""}인보이스 송금 1건 요청`, "", `1. ${f.handle} ${termsLine(f)} | 추진 목적 및 기대효과: ${opts.purpose.trim() || "-"}`];
     if (opts.expected) out.push(`송금 예상일: ${opts.expected}`);
     return out.join("\n");
   }

@@ -13,6 +13,8 @@ export type Fields = {
   kind?: Kind;
   /** Invoice with no agreement: the creator only confirms the invoice and enters bank details. */
   invoiceOnly?: boolean;
+  /** Invoice-only payout for a challenge prize (for example a monthly lucky draw), not for videos or a livestream. */
+  challenge?: boolean;
   // Livestream contracts only:
   liveSchedule?: string; // "Date and Time" line, free text
   sessionLength?: string; // e.g. "Minimum 1 hour per session"
@@ -303,6 +305,8 @@ export function medDate(iso: string | null | undefined): string {
 }
 
 /** Invoice line: the description with the number of videos in brackets, e.g. "… Package (10 videos)". */
+export const isChallenge = (f: Pick<Fields, "challenge" | "invoiceOnly">) => f.invoiceOnly === true && f.challenge === true;
+export const CHALLENGE_LINE = "TikTok Challenge Lucky Draw Prize";
 export const isInvoiceOnly = (f: Pick<Fields, "invoiceOnly">) => f.invoiceOnly === true;
 
 export function invoiceLine(f: Fields): string {

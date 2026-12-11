@@ -2,11 +2,11 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { saveDeal } from "@/app/(app)/deals/actions";
+import { saveDeal, saveInvoicesBulk } from "@/app/(app)/deals/actions";
 import { useT } from "@/components/Lang";
 import CampaignPick from "@/components/CampaignPick";
 import { ContractDoc, InvoiceDoc } from "@/components/Document";
-import { COUNTRIES, EMPTY_BILLING, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
+import { CHALLENGE_LINE, COUNTRIES, EMPTY_BILLING, PLACEHOLDERS, clauseState, defaultClauses, itemsOf, joinNames, liveFee, money, type Clause, type Fields, type Item, type Kind } from "@/lib/template";
 
 // Picking a country sets the usual currency; it can still be changed by hand.
 const CURRENCY_OF: Record<string, Fields["currency"]> = { US: "USD", UK: "GBP", DE: "EUR", ES: "EUR", FR: "EUR" };
@@ -60,12 +60,20 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
   const isLiveDeal = f.kind === "live";
   // Invoice only: no agreement, so no clauses and only the fields the invoice shows.
   const inv = f.invoiceOnly === true;
+  const chal = inv && f.challenge === true && !isLiveDeal;
+  // A new invoice can go to several creators at once: one handle per line.
+  const [many, setMany] = useState(initialFields.handle || "");
+  const multi = !dealId && inv && !isLiveDeal;
+  const handles = [...new Set(many.split(/[\n,]/).map((h) => h.replace(/^\s*\d+\s*[.)]\s*/, "").trim().replace(/^@+/, "").trim()).filter(Boolean))];
+  const several = multi && handles.length > 1;
+  const setChallenge = () =>
+    setF((p) => ({ ...p, kind: "video", invoiceOnly: true, challenge: true, items: [{ product: "", count: 0 }], invoiceDescription: p.challenge ? p.invoiceDescription : CHALLENGE_LINE }));
   const standard = defaultClauses(f.kind);
   const removed = standard.filter((d) => !clauses.some((c) => c.id === d.id));
 
   // Switching the contract type swaps in that type's standard clauses.
   const switchKind = (kind: Kind) => {
-    if (kind === (f.kind ?? "video")) return;
+    if (kind === (f.kind ?? "video") && !f.challenge) return;
     const edited = clauses.some((c) => clauseState(c) !== "standard");
     if (edited && !window.confirm(t("Switching the contract type replaces the clauses with the standard ones for that type. Continue?"))) return;
     setClauses(defaultClauses(kind));
@@ -73,6 +81,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
     setF((p) => ({
       ...p,
       kind,
+      challenge: false,
       sessionLength: p.sessionLength || "Minimum 1 hour per session",
       items: kind === "video" && !p.items.length ? [{ product: "", count: 10 }] : p.items,
       invoiceDescription: kind === "live" ? "Livestream hourly service" : "TikTok Shop Video Content Package",
@@ -84,7 +93,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
   const submit = (send: boolean) => {
     setError(null);
     start(async () => {
-      const res = await saveDeal(dealId, f, clauses, send, campaign);
+      const res = several ? await saveInvoicesBulk(f, many, send, campaign) : await saveDeal(dealId, multi ? { ...f, handle: handles[0] ?? "" } : f, clauses, send, campaign);
       if (res?.error) setError(res.error);
     });
   };
@@ -113,7 +122,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
           <section className="card">
             <h2>{t("Contract type")}</h2>
             <div className="kind" role="group" aria-label={t("Contract type")}>
-              <button type="button" aria-pressed={!isLiveDeal} onClick={() => switchKind("video")} disabled={live}>
+              <button type="button" aria-pressed={!isLiveDeal && !chal} onClick={() => switchKind("video")} disabled={live}>
                 <strong>{t("Video")}</strong>
                 <span>{t("Shoppable videos: products, video counts, fixed fee")}</span>
               </button>
@@ -121,7 +130,12 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
                 <strong>{t("Live")}</strong>
                 <span>{t("Livestream hosting: schedule, hourly rate, hours")}</span>
               </button>
+              <button type="button" aria-pressed={chal} onClick={setChallenge} disabled={live}>
+                <strong>{t("Challenge")}</strong>
+                <span>{t("Prize payout (for example a lucky draw): invoice only, no videos")}</span>
+              </button>
             </div>
+            {!chal && (
             <div className="kind" role="group" aria-label={t("Document")} style={{ marginTop: 10 }}>
               <button type="button" aria-pressed={!inv} onClick={() => set("invoiceOnly", false)} disabled={live}>
                 <strong>{t("Agreement + invoice")}</strong>
@@ -132,6 +146,7 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
                 <span>{t("No agreement: the creator enters bank details and confirms the invoice")}</span>
               </button>
             </div>
+            )}
             {live && <p className="hint">{t("The type cannot be changed after the link is created.")}</p>}
           </section>
 
@@ -143,10 +158,20 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
                 <CampaignPick value={campaign} onChange={setCampaign} campaigns={campaigns} />
                 <small>{t("Groups agreements on the list. Pick an existing campaign or type a new name. You can change it later.")}</small>
               </div>
+              {multi ? (
+              <label className="field span-2">
+                <span>{t("TikTok handles * (one per line)")}</span>
+                <textarea rows={Math.min(14, Math.max(3, many.split("\n").length + 1))} value={many} onChange={(e) => { setMany(e.target.value); }} placeholder={"carmentellsastory\nsamshopsdaily"} autoComplete="off" />
+                <small>{several ? t("{n} creators: each gets the same invoice with their own link.", { n: handles.length }) : t("To send the same invoice to several creators, put one handle on each line.")}</small>
+              </label>
+              ) : (
               <label className="field">
                 <span>{t("TikTok handle *")}</span>
                 <input {...text("handle")} placeholder="rache__empire" autoComplete="off" />
               </label>
+              )}
+              {!several && (
+              <>
               <label className="field">
                 <span>{t("Talent / Agency name")}</span>
                 <input {...text("talentName")} placeholder={t("Defaults to the handle")} />
@@ -155,6 +180,8 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
                 <span>{t("Creator email (optional)")}</span>
                 <input {...text("creatorEmail")} type="email" />
               </label>
+              </>
+              )}
               <label className="field">
                 <span>{t("Country")}</span>
                 <select value={f.country} onChange={(e) => setF((p) => ({ ...p, country: e.target.value, currency: CURRENCY_OF[e.target.value] ?? p.currency }))}>
@@ -226,6 +253,17 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
             </>
           ) : (
             <>
+          {chal ? (
+          <section className="card">
+            <h2>{t("Challenge")}</h2>
+            <div className="grid">
+              <label className="field">
+                <span>{t("Challenge month")}</span>
+                <MonthPick value={f.startDate} onChange={(v) => setF((p) => ({ ...p, startDate: v, endDate: v, invoiceDescription: p.invoiceDescription.startsWith(CHALLENGE_LINE) ? CHALLENGE_LINE + monthTail(v) : p.invoiceDescription }))} t={t} />
+              </label>
+            </div>
+          </section>
+          ) : (
           <section className="card">
             <h2>{inv ? t("Products and videos (optional)") : t("Deal terms")}</h2>
             <div className="grid">
@@ -276,12 +314,13 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
               )}
             </div>
           </section>
+          )}
 
           <section className="card">
             <h2>{t("Fee and invoice")}</h2>
             <div className="grid">
               <label className="field">
-                <span>{t("Fixed fee *")}</span>
+                <span>{chal ? t("Prize per creator *") : t("Fixed fee *")}</span>
                 <input {...number("fee")} step="0.01" placeholder="300" />
               </label>
               <label className="field">
@@ -390,12 +429,15 @@ export default function DealForm({ dealId, initialFields, initialClauses, live, 
           </button>
         )}
         <button type="button" className="btn btn-primary" disabled={pending} onClick={() => submit(true)}>
-          {pending ? t("Saving…") : live ? t("Save changes") : t("Save and create link")}
+          {pending ? t("Saving…") : live ? t("Save changes") : several ? t("Create {n} invoices and links", { n: handles.length }) : t("Save and create link")}
         </button>
       </div>
     </div>
   );
 }
+
+/** " (November 2026)" for "2026-11"; "" when no month is picked. */
+const monthTail = (v: string) => (/^\d{4}-\d{2}$/.test(v) ? ` (${new Date(Number(v.slice(0, 4)), Number(v.slice(5)) - 1, 1).toLocaleString("en-US", { month: "long" })} ${v.slice(0, 4)})` : "");
 
 /** Month and year only, stored as "2026-11". Older agreements saved with a full date open on that month. */
 function MonthPick({ value, onChange, t }: { value: string; onChange: (v: string) => void; t: (s: string) => string }) {
